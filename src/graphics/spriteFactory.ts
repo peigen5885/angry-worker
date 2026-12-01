@@ -37,33 +37,45 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-export function preloadGameAssets(scene: Phaser.Scene): void {
-  if (scene.textures.exists('bg_office_wide')) return;
+export function preloadGameAssets(scene: Phaser.Scene, characterId = 'xiaowang'): void {
+  const startBgKey = characterId === 'laozhang' ? 'bg_zhang_scrum' : 'bg_office_wide';
+  const startBgUrl = characterId === 'laozhang' ? './assets/bg/zhang_bg1_scrum.jpg' : './assets/bg/office_panorama.jpg';
+  if (!scene.textures.exists(startBgKey)) {
+    scene.load.image(startBgKey, startBgUrl);
+  }
+  if (!scene.textures.exists('rig_atlas')) {
+    scene.load.atlas('rig_atlas', './assets/rig_atlas.png', './assets/rig_atlas.json');
+  }
 
-  // Stage 1 backdrop + 1 packed atlas replacing 63 individual PNGs (dramatically faster!)
-  scene.load.image('bg_office_wide', './assets/bg/office_panorama.jpg');
-  scene.load.atlas('rig_atlas', './assets/rig_atlas.png', './assets/rig_atlas.json');
-
-  // Active Hero heavy poses + VFX + Stage 1 props
-  scene.load.image('pose_xiaowang_punch', './assets/heroes/xiaowang_punch.png');
-  scene.load.image('pose_laozhang_punch', './assets/heroes/laozhang_punch.png');
-  scene.load.image('fx_giant_fist', './assets/fx/giant_fist.png');
-  scene.load.image('fx_buddha_palm', './assets/fx/buddha_palm_true.png');
-  scene.load.image('fx_palm_crater', './assets/fx/palm_crater.png');
-  scene.load.image('prop_coffee', './assets/props/coffee.png');
-  scene.load.image('prop_waterjug', './assets/props/waterjug.png');
-  scene.load.image('prop_chair', './assets/props/chair.png');
-  scene.load.image('prop_extinguisher', './assets/props/extinguisher.png');
-  scene.load.image('prop_crate', './assets/props/crate_papers.png');
-  scene.load.image('prop_bento', './assets/props/bento.png');
-  scene.load.image('prop_keyboard', './assets/props/keyboard.png');
+  const baseAssets: Array<[string, string]> = [
+    ['pose_xiaowang_punch', './assets/heroes/xiaowang_punch.png'],
+    ['pose_laozhang_punch', './assets/heroes/laozhang_punch.png'],
+    ['fx_giant_fist', './assets/fx/giant_fist.png'],
+    ['fx_buddha_palm', './assets/fx/buddha_palm_true.png'],
+    ['fx_palm_crater', './assets/fx/palm_crater.png'],
+    ['prop_coffee', './assets/props/coffee.png'],
+    ['prop_waterjug', './assets/props/waterjug.png'],
+    ['prop_chair', './assets/props/chair.png'],
+    ['prop_extinguisher', './assets/props/extinguisher.png'],
+    ['prop_crate', './assets/props/crate_papers.png'],
+    ['prop_bento', './assets/props/bento.png'],
+    ['prop_keyboard', './assets/props/keyboard.png']
+  ];
+  for (const [k, u] of baseAssets) {
+    if (!scene.textures.exists(k)) scene.load.image(k, u);
+  }
 }
 
 export function preloadLateAssets(scene: Phaser.Scene): void {
   const lateList: Array<[string, string]> = [
+    ['bg_office_wide', './assets/bg/office_panorama.jpg'],
     ['bg_stage2', './assets/bg/stage2_conference.jpg'],
     ['bg_stage3', './assets/bg/stage3_night_neon.jpg'],
     ['bg_stage4', './assets/bg/stage4_rooftop.jpg'],
+    ['bg_zhang_scrum', './assets/bg/zhang_bg1_scrum.jpg'],
+    ['bg_zhang_server', './assets/bg/zhang_bg2_server.jpg'],
+    ['bg_zhang_matrix', './assets/bg/zhang_bg3_matrix.jpg'],
+    ['bg_zhang_aicore', './assets/bg/zhang_bg4_aicore.jpg'],
     ['pose_boss_punch', './assets/enemies/boss_punch.png'],
     ['pose_boss_pie', './assets/enemies/boss_pie_idle.png'],
     ['prop_megaphone', './assets/props/megaphone.png'],

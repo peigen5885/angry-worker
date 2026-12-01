@@ -38,11 +38,23 @@ export type EnemyKind =
   | 'ppt_slinger'
   | 'shield_guard'
   | 'blame_elite'
+  | 'pm_grunt'
+  | 'qa_shield'
+  | 'ops_rusher'
   | 'boss_hr'
   | 'boss_pm'
   | 'boss_cto'
+  | 'boss_ai_core'
   | 'boss_pie';
-export type StageBiome = 'office' | 'conference' | 'night' | 'rooftop';
+export type StageBiome =
+  | 'office'
+  | 'conference'
+  | 'night'
+  | 'rooftop'
+  | 'scrum'
+  | 'server'
+  | 'matrix'
+  | 'aicore';
 
 export interface DialogLine {
   speaker: 'player' | 'leader' | 'hr' | 'ceo';

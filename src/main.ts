@@ -82,7 +82,9 @@ const toastBanner = document.getElementById('toast-banner')!;
 const touchControls = document.getElementById('touch-controls')!;
 const pcKeysBar = document.getElementById('pc-keys-bar')!;
 const btnHalfRage = document.getElementById('btn-half-rage')!;
+const btnHalfRageLabel = document.getElementById('btn-half-rage-label')!;
 const btnRage = document.getElementById('btn-rage')!;
+const btnRageLabel = document.getElementById('btn-rage-label')!;
 const btnHeavyLabel = document.getElementById('btn-heavy-label')!;
 const btnLightLabel = document.getElementById('btn-light-label')!;
 
@@ -631,6 +633,18 @@ function launchBattle(): void {
   hudAvatarImg.src = HEAD_MAP[p.id] ?? './assets/rig/head_xiaowang.png';
   hudAvatarImg.style.background = p.badgeColor;
   hudCharName.textContent = p.name;
+
+  if (p.id === 'laozhang') {
+    btnRageLabel.textContent = '404蓝屏劫';
+    btnHalfRageLabel.textContent = 'Ctrl+Alt+Del';
+    pcKeysBar.textContent =
+      'WASD移动 · J键盘重击 / JJK rm-rf全栈斩 · 跑动+J代码冲撞 · K Ctrl+Z吸怪 · L闪烁 · E强删重启 · Space 404蓝屏劫';
+  } else {
+    btnRageLabel.textContent = '如来神掌';
+    btnHalfRageLabel.textContent = '拍桌震飞';
+    pcKeysBar.textContent =
+      'WASD移动 · J连拳 / JJK辞职升龙破 · 跑动+J飞膝 · K抓投扇巴掌/抄道具 · L闪避 · E半管震飞 · Space 如来神掌';
+  }
 
   menuOverlay.classList.add('hidden');
   dialogOverlay.classList.add('hidden');

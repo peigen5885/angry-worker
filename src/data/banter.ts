@@ -55,16 +55,26 @@ export const ATTACK_BANTERS: string[] = [
   '没有情绪价值就不算加班！'
 ];
 
-export const PLAYER_RAGE_LINES: string[] = [
-  '老子不干了！如来神掌！！',
-  '准点下班！挡路者死！！',
-  '给你一记还我漂漂拳！！',
-  '好折凳！藏在工位随手拍脸！！'
-];
+export const CHARACTER_RAGE_LINES: Record<string, string[]> = {
+  xiaowang: [
+    '老子不干了！从天而降如来神掌！！',
+    '准点下班！好折凳+暴走重拳砸碎你们！！',
+    '窝囊费不要了！吃我一记大巴掌！！'
+  ],
+  laozhang: [
+    'rm -rf /* 全库物理格式化！！',
+    'STOP CODE: 404_WORK_NOT_FOUND！！',
+    '别跟老子提敏捷重构！今天全服务器死机下班！！',
+    'Ctrl+Alt+Del！强制终结全公司进程！！'
+  ]
+};
 
-export const BOSS_INTRO_LINES = {
+export const PLAYER_RAGE_LINES: string[] = CHARACTER_RAGE_LINES.xiaowang;
+
+export const BOSS_INTRO_LINES: Record<string, string> = {
   boss_hr: '「坐牢还有减刑，上班只有加班！迟到 1 秒也是全勤归零，把N+1憋回去！」',
   boss_pm: '「老张，这页面不够“五彩斑斓的黑”！看我甩飞需求挡牌砸死你！」',
   boss_cto: '「居然敢砸服务器机房？！看我全栈重构把你优化出名单！！」',
+  boss_ai_core: '「[AI主脑] 检测到高薪 35 岁程序员老张——执行全自动毕业格式化程序！」',
   boss_pie: '「年轻人不要只盯着工资！看我十年上市期权大饼——接招吧，炸翻全场！！」'
 };
