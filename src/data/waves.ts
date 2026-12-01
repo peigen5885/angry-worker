@@ -34,14 +34,31 @@ export const STORY_WAVES: WaveDef[] = [
     label: '第1关 · 工位抢夺大混战',
     triggerX: 980,
     arenaWidth: 1280,
-    introBanter: '「好折凳 + 急件文件箱就在路边！按 K 抄起来砸！」',
+    introBanter: '「好折凳 + 急件文件箱 + 过载打印机就在路边！打爆打印机炸翻他们！」',
     dropChair: true,
     dropWaterJug: true,
     crates: 2,
+    printers: 1,
     spawns: [
       { kind: 'intern', count: 2, side: 'both' },
       { kind: 'coffee_rush', count: 2, side: 'right' },
       { kind: 'ppt_slinger', count: 1, side: 'right' }
+    ],
+    routeChoices: [
+      {
+        id: 'hr_interview',
+        tag: '高风险高回报',
+        title: '💪 硬闯 HR 绩效约谈室',
+        desc: '精英主管守门，打破他金色护盾直接按 K 处决！额外掉落 N+1 赏金 +50%！',
+        effect: 'elite_double'
+      },
+      {
+        id: 'tea_pantry',
+        tag: '补给发育',
+        title: '🧋 突袭行政茶水间',
+        desc: '满地折凳、灭火器、鸡腿盒饭箱！进门立刻回血 40%，舒舒服服攒血压！',
+        effect: 'pantry_heal'
+      }
     ]
   },
 
@@ -84,10 +101,27 @@ export const STORY_WAVES: WaveDef[] = [
     dropCoffee: true,
     dropWaterJug: true,
     crates: 3,
+    printers: 1,
     spawns: [
       { kind: 'coffee_rush', count: 3, side: 'both' },
       { kind: 'ppt_slinger', count: 2, side: 'right' },
       { kind: 'blame_elite', count: 1, side: 'left' }
+    ],
+    routeChoices: [
+      {
+        id: 'printer_hall',
+        tag: '爆炸狂欢',
+        title: '🖨️ 炸穿深夜外包打印走廊',
+        desc: '满走廊过载冒烟打印机，一拳打爆引发全屏连锁墨粉电击爆炸！',
+        effect: 'printer_boom'
+      },
+      {
+        id: 'server_room',
+        tag: '极速狂暴',
+        title: '⚡ 直捣空调机房服务器区',
+        desc: '开局血压直接补满 100% 满怒进场！抄起冰爽灭火器一顿狂喷！',
+        effect: 'server_rage'
+      }
     ]
   },
 
@@ -172,12 +206,38 @@ export const STORY_WAVES: WaveDef[] = [
     label: '终极 Boss · 画饼董事长',
     triggerX: 980,
     arenaWidth: 1280,
-    introBanter: '「最终战！把年终大饼拍回董事长脸上，拿 N+1 起飞！」',
+    introBanter: '「最终战！先破掉董事长的金色护盾按 K 处决！把他画的大饼塞回嘴里！」',
+    cutscene: [
+      {
+        speaker: 'ceo',
+        name: '画饼董事长（终极形态）',
+        text: '「好大的胆子，连我的停机坪护卫都敢放倒？只要你现在跪下签自愿降薪 30% 协议，明年上市我给你画个更大更圆的饼！」'
+      },
+      {
+        speaker: 'player',
+        name: '暴走打工人',
+        text: '「你的饼还是留着自己当夜宵吧！全楼的 500 块全勤奖、双倍 N+1 补偿金，还有那架直升机——今晚我全部拿走！！」'
+      }
+    ],
+    victoryCutscene: [
+      {
+        speaker: 'ceo',
+        name: '鼻青脸肿的画饼董事长',
+        text: '「别打了别打了……我服了！500块全勤奖、双倍 N+1 赔偿金全额微信秒到账！直升机钥匙也给你，以后绝不敢再画大饼了！」'
+      },
+      {
+        speaker: 'player',
+        name: '暴走打工人',
+        text: '「早这么痛快不就完了？各位兄弟姐妹们，打卡机已砸，全员——准 点 下 班 !」'
+      }
+    ],
     isBossWave: true,
     dropCoffee: true,
     dropWaterJug: true,
     dropChair: true,
+    dropExtinguisher: true,
     crates: 2,
+    printers: 2,
     spawns: [
       { kind: 'boss_pie', count: 1, side: 'right' },
       { kind: 'coffee_rush', count: 2, side: 'both' }

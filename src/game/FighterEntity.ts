@@ -5,6 +5,7 @@ export type FighterState =
   | 'idle'
   | 'move'
   | 'attack'
+  | 'windup'
   | 'dodge'
   | 'hurt'
   | 'juggle'
@@ -42,11 +43,14 @@ export interface FighterVisual {
   chairSprite: Phaser.GameObjects.Image;
   extinguisherSprite: Phaser.GameObjects.Image;
   dizzyBadge: Phaser.GameObjects.Text;
+  telegraphBadge: Phaser.GameObjects.Text;
   lungeSprite?: Phaser.GameObjects.Image;
   smearFist: Phaser.GameObjects.Image;
   labelText?: Phaser.GameObjects.Text;
   hpBg?: Phaser.GameObjects.Rectangle;
   hpBar?: Phaser.GameObjects.Rectangle;
+  armorBg?: Phaser.GameObjects.Rectangle;
+  armorBar?: Phaser.GameObjects.Rectangle;
 }
 
 export interface Fighter {
@@ -63,6 +67,9 @@ export interface Fighter {
   facing: 1 | -1;
   hp: number;
   maxHp: number;
+  armor: number;
+  maxArmor: number;
+  bossPhase2?: boolean;
   weight: number;
   scaleFactor: number;
   rig: FighterRigConfig;
@@ -93,7 +100,8 @@ export interface Fighter {
     | 'beauty'
     | 'fly_knee'
     | 'jjk_finisher'
-    | 'half_rage';
+    | 'half_rage'
+    | 'execute';
 
   grabbedTarget: Fighter | null;
   grabHitCount: number;
@@ -169,6 +177,15 @@ export function createFighterVisual(
     .setOrigin(0.5)
     .setVisible(false);
 
+  const telegraphBadge = scene.add
+    .text(4, -278, '⚠️', {
+      fontSize: '28px',
+      stroke: '#111111',
+      strokeThickness: 5
+    })
+    .setOrigin(0.5)
+    .setVisible(false);
+
   let weapon: Phaser.GameObjects.Image | undefined;
   if (opts.weaponType === 'keyboard') {
     weapon = scene.add.image(56, -122, 'prop_keyboard').setScale(0.95).setRotation(-0.35);
@@ -200,7 +217,7 @@ export function createFighterVisual(
 
   const smearFist = scene.add.image(122, -126, 'fx_giant_fist').setScale(0.95).setVisible(false);
 
-  rigContainer.add([armBack, legBack, legFront, torso, head, armFront, chairSprite, extinguisherSprite, dizzyBadge]);
+  rigContainer.add([armBack, legBack, legFront, torso, head, armFront, chairSprite, extinguisherSprite, dizzyBadge, telegraphBadge]);
   if (weapon) rigContainer.add(weapon);
 
   body.add([aura, rigContainer]);
@@ -211,6 +228,8 @@ export function createFighterVisual(
   let labelText: Phaser.GameObjects.Text | undefined;
   let hpBg: Phaser.GameObjects.Rectangle | undefined;
   let hpBar: Phaser.GameObjects.Rectangle | undefined;
+  let armorBg: Phaser.GameObjects.Rectangle | undefined;
+  let armorBar: Phaser.GameObjects.Rectangle | undefined;
 
   if (!opts.isPlayer) {
     const uiTop = -278 * opts.scaleFactor;
@@ -230,7 +249,9 @@ export function createFighterVisual(
     if (!opts.isBoss) {
       hpBg = scene.add.rectangle(0, uiTop + 7, 68, 8, 0x111111);
       hpBar = scene.add.rectangle(-32, uiTop + 7, 64, 5, 0xff4040).setOrigin(0, 0.5);
-      root.add([hpBg, hpBar]);
+      armorBg = scene.add.rectangle(0, uiTop + 14, 68, 5, 0x111111).setVisible(false);
+      armorBar = scene.add.rectangle(-32, uiTop + 14, 64, 3, 0xffcc33).setOrigin(0, 0.5).setVisible(false);
+      root.add([hpBg, hpBar, armorBg, armorBar]);
     }
   }
 
@@ -250,11 +271,14 @@ export function createFighterVisual(
     chairSprite,
     extinguisherSprite,
     dizzyBadge,
+    telegraphBadge,
     lungeSprite,
     smearFist,
     labelText,
     hpBg,
-    hpBar
+    hpBar,
+    armorBg,
+    armorBar
   };
 }
 
@@ -296,6 +320,12 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     v.dizzyBadge.setPosition(8 + Math.sin(f.animTime * 11) * 14, -248 + Math.cos(f.animTime * 11) * 4);
   }
 
+  v.telegraphBadge.setVisible(f.state === 'windup' || f.state === 'boss_windup');
+  if (v.telegraphBadge.visible) {
+    const pulse = 1 + Math.sin(f.animTime * 28) * 0.16;
+    v.telegraphBadge.setScale(pulse).setPosition(4, -276);
+  }
+
   // Decide whether to show full heavy-lunge illustration or articulated rig
   const useLungePose = Boolean(
     v.lungeSprite &&
@@ -303,7 +333,8 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       f.activeStrikeHeavy &&
       f.activeStrikeKind !== 'extinguisher' &&
       f.activeStrikeKind !== 'chair' &&
-      f.activeStrikeKind !== 'whirlwind'
+      f.activeStrikeKind !== 'whirlwind' &&
+      f.activeStrikeKind !== 'execute'
   );
   v.rigContainer.setVisible(!useLungePose);
   if (v.lungeSprite) {
@@ -328,7 +359,9 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
 
   if (f.isPlayer && rageActive) {
     v.aura.setFillStyle(f.id === 'laozhang' ? 0x24d2ff : 0xff5a1f, 0.42 + Math.sin(f.animTime * 18) * 0.14);
-  } else if (f.state === 'boss_windup' || f.state === 'boss_charge') {
+  } else if (f.bossPhase2) {
+    v.aura.setFillStyle(0xd920ff, 0.48 + Math.sin(f.animTime * 14) * 0.15);
+  } else if (f.state === 'windup' || f.state === 'boss_windup' || f.state === 'boss_charge') {
     v.aura.setFillStyle(0xff2040, 0.44);
   } else {
     v.aura.setFillStyle(0xff5a1f, 0);
@@ -336,6 +369,14 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
 
   if (v.hpBar) {
     v.hpBar.width = 64 * Math.max(0, f.hp / f.maxHp);
+  }
+  if (v.armorBg && v.armorBar) {
+    const showArmor = f.maxArmor > 0 && f.armor > 0 && f.state !== 'dead';
+    v.armorBg.setVisible(showArmor);
+    v.armorBar.setVisible(showArmor);
+    if (showArmor) {
+      v.armorBar.width = 64 * Math.max(0, f.armor / f.maxArmor);
+    }
   }
 
   // Reset articulated joint defaults
@@ -383,8 +424,19 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       bodyAngle = speedMag > 290 ? 7 : 3;
       void freq;
     }
+  } else if (f.state === 'windup' || f.state === 'boss_windup') {
+    bodyAngle = -14;
+    v.torso.setAngle(-16);
+    v.armFront.setPosition(6 * bw, -142).setAngle(64);
+    v.armBack.setAngle(-30);
   } else if (f.state === 'attack') {
-    if (f.activeStrikeKind === 'whirlwind') {
+    if (f.activeStrikeKind === 'execute') {
+      const flurry = Math.sin(f.animTime * 42);
+      bodyAngle = 14;
+      v.torso.setAngle(22);
+      v.armFront.setPosition((46 + flurry * 12) * bw, -148).setAngle(-50 + flurry * 25).setScale(1.42);
+      v.armBack.setPosition((38 - flurry * 10) * bw, -142).setAngle(-35 - flurry * 25).setScale(1.3);
+    } else if (f.activeStrikeKind === 'whirlwind') {
       bodyAngle = (f.animTime * 980) % 360;
       v.legFront.setAngle(48);
       v.legBack.setAngle(-48);

@@ -190,6 +190,48 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.fillText('终稿18', 13, 39);
   });
 
+  // Explosive Overloaded Office Printer (destructible hazard)
+  createCanvasTex(scene, 'prop_printer', 110, 96, (ctx) => {
+    ctx.fillStyle = '#4e556b';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    drawRoundedRect(ctx, 14, 34, 82, 54, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#d7deed';
+    drawRoundedRect(ctx, 10, 16, 90, 26, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing red warning lamp & jammed paper
+    ctx.fillStyle = '#fff9e6';
+    ctx.fillRect(32, 4, 46, 14);
+    ctx.strokeRect(32, 4, 46, 14);
+    ctx.fillStyle = '#ff2b4e';
+    ctx.beginPath();
+    ctx.arc(82, 29, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffdf3b';
+    ctx.fillRect(24, 52, 52, 18);
+    ctx.strokeRect(24, 52, 52, 18);
+  });
+
+  // Black Pot Dodge Mine
+  createCanvasTex(scene, 'fx_blackpot', 68, 52, (ctx) => {
+    ctx.fillStyle = '#1f1d28';
+    ctx.strokeStyle = '#ff5a1f';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(34, 30, 24, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffdf3b';
+    ctx.font = '900 14px sans-serif';
+    ctx.fillText('锅!', 25, 35);
+  });
+
   createCanvasTex(scene, 'fx_impact', 110, 110, (ctx) => {
     ctx.fillStyle = '#ffdf3b';
     ctx.strokeStyle = '#ff4518';

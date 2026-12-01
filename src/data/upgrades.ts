@@ -77,5 +77,26 @@ export const UPGRADES: UpgradeDef[] = [
     title: '猪脚饭外卖补贴',
     desc: '击倒同事大概率爆出热腾腾大鸡腿便当（拾取回血 +40 并狂涨 20% 血压）！',
     maxStacks: 2
+  },
+  {
+    id: 'keycap_storm',
+    icon: '⌨️',
+    title: '键帽弹幕加特林',
+    desc: '每拳第3/4段前飞出 3 枚追踪机械键帽，边打边远程轰飞周围同事！',
+    maxStacks: 2
+  },
+  {
+    id: 'black_pot_dodge',
+    icon: '🍳',
+    title: '甩锅留雷步法',
+    desc: '按 L 闪避原地甩出一口高温黑锅，1秒后爆轰弹飞周围所有追兵！',
+    maxStacks: 2
+  },
+  {
+    id: 'boss_slayer',
+    icon: '🔨',
+    title: '以下犯上破盾专精',
+    desc: '对精英与 Boss 金色霸体护盾破坏速度翻倍，破防期间暴击伤害 +45%！',
+    maxStacks: 2
   }
 ];

@@ -2,9 +2,16 @@ import Phaser from 'phaser';
 import './style.css';
 import { sfx } from './audio/sfx';
 import { CHARACTERS, getCharacterById } from './data/characters';
+import {
+  buyMetaUpgrade,
+  getMetaUpgradeCost,
+  loadMetaState,
+  META_ITEMS,
+  TROPHIES
+} from './data/meta';
 import { HudSnapshot, OfficeScene, SceneCallbacks } from './game/OfficeScene';
 import { InputManager } from './input/InputManager';
-import { DialogLine, GameMode, RunSummary, UpgradeDef } from './types';
+import { DialogLine, GameMode, RouteChoice, RunSummary, UpgradeDef } from './types';
 
 const inputMgr = new InputManager();
 
@@ -19,6 +26,7 @@ const stageRotator = document.getElementById('stage-rotator')!;
 const stageFrame = document.getElementById('stage-frame')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
 const heroPreviewImg = document.getElementById('hero-preview-img') as HTMLImageElement;
+const heroLoadingBadge = document.getElementById('hero-loading-badge')!;
 const heroPreviewName = document.getElementById('hero-preview-name')!;
 const heroPreviewTag = document.getElementById('hero-preview-tag')!;
 const heroPreviewDesc = document.getElementById('hero-preview-desc')!;
@@ -26,6 +34,23 @@ const heroPreviewUlt = document.getElementById('hero-preview-ult')!;
 const characterGrid = document.getElementById('character-grid')!;
 const bestRecordText = document.getElementById('best-record-text')!;
 const btnStartGame = document.getElementById('btn-start-game')!;
+const btnOpenShop = document.getElementById('btn-open-shop')!;
+const metaCoinPill = document.getElementById('meta-coin-pill')!;
+
+const bootSplash = document.getElementById('boot-splash');
+const loadingOverlay = document.getElementById('loading-overlay')!;
+const loadingTitle = document.getElementById('loading-title')!;
+const loadingBarFill = document.getElementById('loading-bar-fill')!;
+const loadingTip = document.getElementById('loading-tip')!;
+
+const shopOverlay = document.getElementById('shop-overlay')!;
+const shopCoinVal = document.getElementById('shop-coin-val')!;
+const shopGrid = document.getElementById('shop-grid')!;
+const trophyGrid = document.getElementById('trophy-grid')!;
+const btnCloseShop = document.getElementById('btn-close-shop')!;
+
+const routeOverlay = document.getElementById('route-overlay')!;
+const routeCards = document.getElementById('route-cards')!;
 
 const dialogOverlay = document.getElementById('dialog-overlay')!;
 const dialogAvatar = document.getElementById('dialog-avatar') as HTMLImageElement;
@@ -45,6 +70,8 @@ const hudWaveBanner = document.getElementById('hud-wave-banner')!;
 const bossBarWrap = document.getElementById('boss-bar-wrap')!;
 const bossName = document.getElementById('boss-name')!;
 const bossHpFill = document.getElementById('boss-hp-fill')!;
+const bossArmorTrack = document.getElementById('boss-armor-track')!;
+const bossArmorFill = document.getElementById('boss-armor-fill')!;
 const hudStyleRank = document.getElementById('hud-style-rank')!;
 const hudScore = document.getElementById('hud-score')!;
 const hudCombo = document.getElementById('hud-combo')!;
@@ -66,9 +93,11 @@ const resultOverlay = document.getElementById('result-overlay')!;
 const resultTag = document.getElementById('result-tag')!;
 const resultTitle = document.getElementById('result-title')!;
 const resultSubtitle = document.getElementById('result-subtitle')!;
+const resultPayout = document.getElementById('result-payout')!;
 const resultStats = document.getElementById('result-stats')!;
 const resultUpgrades = document.getElementById('result-upgrades')!;
 const btnCopySummary = document.getElementById('btn-copy-summary')!;
+const btnResultShop = document.getElementById('btn-result-shop')!;
 const btnPlayAgain = document.getElementById('btn-play-again')!;
 const btnBackMenu = document.getElementById('btn-back-menu')!;
 
@@ -124,22 +153,123 @@ const HEAD_MAP: Record<string, string> = {
   amei: './assets/rig/head_amei.png'
 };
 
+const portraitCache = new Map<string, HTMLImageElement>();
+function precachePortraits(): void {
+  const urls = [...Object.values(PORTRAIT_MAP), ...Object.values(HEAD_MAP), './assets/bg/office_panorama.jpg'];
+  for (const url of urls) {
+    const img = new Image();
+    img.src = url;
+    portraitCache.set(url, img);
+  }
+}
+
+function renderMetaWallet(): void {
+  const meta = loadMetaState();
+  metaCoinPill.textContent = `${meta.coins}`;
+  shopCoinVal.textContent = `${meta.coins}`;
+}
+
+function renderShop(): void {
+  const meta = loadMetaState();
+  shopCoinVal.textContent = `${meta.coins}`;
+  metaCoinPill.textContent = `${meta.coins}`;
+
+  shopGrid.innerHTML = '';
+  for (const item of META_ITEMS) {
+    const lvl = meta.levels[item.id] ?? 0;
+    const isMax = lvl >= item.maxLevel;
+    const cost = getMetaUpgradeCost(item, lvl);
+    const canAfford = meta.coins >= cost && !isMax;
+
+    const card = document.createElement('div');
+    card.className = 'shop-item';
+    card.innerHTML = `
+      <div>
+        <div class="shop-item-top">
+          <span>${item.icon} ${item.name}</span>
+          <span class="shop-lvl">Lv.${lvl}/${item.maxLevel}</span>
+        </div>
+        <div class="shop-item-desc">${item.desc}</div>
+      </div>
+      <button class="shop-buy-btn" ${canAfford ? '' : 'disabled'}>
+        ${isMax ? '已满级 MAX' : `💰 ${cost} 升级`}
+      </button>
+    `;
+    const btn = card.querySelector('.shop-buy-btn') as HTMLButtonElement;
+    btn.addEventListener('click', () => {
+      const res = buyMetaUpgrade(item.id);
+      if (res.ok) {
+        sfx.playPickup();
+        renderShop();
+      }
+    });
+    shopGrid.appendChild(card);
+  }
+
+  trophyGrid.innerHTML = '';
+  for (const tr of TROPHIES) {
+    const unlocked = meta.trophies.includes(tr.id);
+    const el = document.createElement('div');
+    el.className = `trophy-card ${unlocked ? '' : 'locked'}`;
+    el.title = tr.desc;
+    el.innerHTML = `
+      <div class="trophy-icon">${tr.icon}</div>
+      <div class="trophy-name">${unlocked ? tr.name : '未解锁'}</div>
+    `;
+    trophyGrid.appendChild(el);
+  }
+}
+
 function updateHeroPreview(): void {
   const ch = getCharacterById(selectedCharId);
-  heroPreviewImg.src = PORTRAIT_MAP[ch.id] ?? './assets/heroes/xiaowang_idle.png';
+  const targetUrl = PORTRAIT_MAP[ch.id] ?? './assets/heroes/xiaowang_idle.png';
   heroPreviewName.textContent = ch.name;
   heroPreviewTag.textContent = ch.title.split(' · ')[1] ?? ch.title;
   heroPreviewDesc.textContent = ch.description;
   heroPreviewUlt.textContent = ch.ultimateName;
+
+  const cached = portraitCache.get(targetUrl);
+  if (cached && cached.complete && cached.naturalWidth > 0) {
+    heroLoadingBadge.classList.add('hidden');
+    heroPreviewImg.classList.remove('swapping');
+    heroPreviewImg.src = targetUrl;
+    return;
+  }
+
+  heroLoadingBadge.classList.remove('hidden');
+  heroPreviewImg.classList.add('swapping');
+  const loader = new Image();
+  loader.onload = () => {
+    portraitCache.set(targetUrl, loader);
+    if (selectedCharId === ch.id) {
+      heroPreviewImg.src = targetUrl;
+      heroPreviewImg.classList.remove('swapping');
+      heroLoadingBadge.classList.add('hidden');
+    }
+  };
+  loader.onerror = () => {
+    heroPreviewImg.classList.remove('swapping');
+    heroLoadingBadge.classList.add('hidden');
+  };
+  loader.src = targetUrl;
 }
 
 function renderCharacters(): void {
+  const existing = characterGrid.querySelectorAll('.char-card');
+  if (existing.length === CHARACTERS.length) {
+    existing.forEach((el, idx) => {
+      el.classList.toggle('selected', CHARACTERS[idx].id === selectedCharId);
+    });
+    return;
+  }
+
   characterGrid.innerHTML = '';
   for (const ch of CHARACTERS) {
     const headSrc = HEAD_MAP[ch.id];
     const thumbHtml = headSrc ? `<img src="${headSrc}" alt="" />` : ch.emoji;
 
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = `char-card ${ch.id === selectedCharId ? 'selected' : ''} ${ch.unlocked ? '' : 'locked'}`;
     card.innerHTML = `
       <div class="char-avatar-thumb" style="background:${ch.badgeColor}">${thumbHtml}</div>
@@ -182,7 +312,25 @@ function showToast(msg: string): void {
   }, 3200);
 }
 
+const LOADING_TIPS = [
+  '小贴士：精英怪与Boss有金色护盾，击碎后靠近按 K 触发贴脸处决！',
+  '小贴士：敌人头顶闪出 ⚠️ 预警时按 L 闪避，触发子弹时间反打！',
+  '小贴士：J → J → K 可触发超帅派生技「辞职升龙破」；跑动+J 直接飞膝突袭！',
+  '小贴士：场景里的红色灭火器可冻结全场，冒烟打印机一拳打爆能炸翻四周！'
+];
+
 const callbacks: SceneCallbacks = {
+  onLoadProgress: (pct: number, fileLabel: string) => {
+    loadingOverlay.classList.remove('hidden');
+    loadingTitle.textContent = `正在搬运写字楼 (${pct}%) · ${fileLabel}`;
+    loadingBarFill.style.width = `${Math.max(8, pct)}%`;
+  },
+
+  onLoadComplete: () => {
+    loadingBarFill.style.width = '100%';
+    loadingOverlay.classList.add('hidden');
+  },
+
   onHudUpdate: (hud: HudSnapshot) => {
     const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
     hudHpFill.style.width = `${hpPct}%`;
@@ -234,10 +382,19 @@ const callbacks: SceneCallbacks = {
 
     if (hud.bossName) {
       bossBarWrap.classList.remove('hidden');
-      bossName.textContent = hud.bossName;
+      bossName.textContent = hud.bossCanExecute
+        ? `${hud.bossName} 【💀护盾碎了！按 K 贴脸处决!】`
+        : hud.bossName;
       bossHpFill.style.width = `${Math.max(0, (hud.bossHp / hud.bossMaxHp) * 100)}%`;
+      if (hud.bossMaxArmor > 0) {
+        bossArmorTrack.classList.remove('hidden');
+        bossArmorFill.style.width = `${Math.max(0, (hud.bossArmor / hud.bossMaxArmor) * 100)}%`;
+      } else {
+        bossArmorTrack.classList.add('hidden');
+      }
     } else {
       bossBarWrap.classList.add('hidden');
+      bossArmorTrack.classList.add('hidden');
     }
 
     btnHeavyLabel.textContent = hud.heavyLabel;
@@ -304,6 +461,27 @@ const callbacks: SceneCallbacks = {
     window.addEventListener('keydown', onKey);
   },
 
+  onRequestRoute: (choices: RouteChoice[], onPick: (route: RouteChoice) => void) => {
+    inputMgr.resetJoystick();
+    routeCards.innerHTML = '';
+    for (const r of choices) {
+      const card = document.createElement('button');
+      card.className = 'route-card';
+      card.innerHTML = `
+        <span class="route-tag">${r.tag}</span>
+        <div class="route-title">${r.title}</div>
+        <div class="route-desc">${r.desc}</div>
+      `;
+      card.addEventListener('click', () => {
+        sfx.playPickup();
+        routeOverlay.classList.add('hidden');
+        onPick(r);
+      });
+      routeCards.appendChild(card);
+    }
+    routeOverlay.classList.remove('hidden');
+  },
+
   onRequestUpgrade: (choices: UpgradeDef[], onPick: (id: string) => void) => {
     inputMgr.resetJoystick();
     upgradeCards.innerHTML = '';
@@ -332,8 +510,11 @@ const callbacks: SceneCallbacks = {
     resultTag.textContent = summary.victory ? '喜提 N+1 + 全勤奖荣归故里!' : '加班过度 · 被第18版方案埋了';
     resultTitle.textContent = summary.victory ? '准点下班大胜利！' : '今天暂时没顶住...';
     resultSubtitle.textContent = `${summary.characterName} · ${
-      summary.mode === 'story' ? '职场剧情闯关' : '18:00 准点突围(无尽)'
+      summary.mode === 'story' ? '写字楼大逃杀' : '18:00 准点突围(无尽)'
     }`;
+    const trophyHint = summary.newTrophies.length ? ` · 🏆解锁新战利品 x${summary.newTrophies.length}!` : '';
+    resultPayout.textContent = `💰 本局 N+1 结算：+${summary.coinsEarned} 赔偿金${trophyHint}`;
+    renderMetaWallet();
 
     resultStats.innerHTML = `
       <div class="stat-tile"><div class="stat-label">最终得分</div><div class="stat-val">${summary.score}</div></div>
@@ -422,6 +603,11 @@ function launchBattle(): void {
   dialogOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   upgradeOverlay.classList.add('hidden');
+  routeOverlay.classList.add('hidden');
+  shopOverlay.classList.add('hidden');
+  loadingTip.textContent = LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)];
+  loadingBarFill.style.width = '10%';
+  loadingOverlay.classList.remove('hidden');
   hudOverlay.classList.remove('hidden');
 
   sfx.startBgm(false);
@@ -429,6 +615,24 @@ function launchBattle(): void {
   game.scene.start('OfficeScene', { mode: selectedMode, characterId: selectedCharId });
   syncViewportLayout();
 }
+
+btnOpenShop.addEventListener('click', () => {
+  renderShop();
+  shopOverlay.classList.remove('hidden');
+});
+
+btnCloseShop.addEventListener('click', () => {
+  shopOverlay.classList.add('hidden');
+  renderMetaWallet();
+});
+
+btnResultShop.addEventListener('click', () => {
+  resultOverlay.classList.add('hidden');
+  hudOverlay.classList.add('hidden');
+  menuOverlay.classList.remove('hidden');
+  renderShop();
+  shopOverlay.classList.remove('hidden');
+});
 
 btnStartGame.addEventListener('click', () => {
   sfx.unlock();
@@ -497,7 +701,14 @@ btnCopySummary.addEventListener('click', async () => {
 menuOverlay.style.background =
   "linear-gradient(120deg, rgba(16, 13, 24, 0.78), rgba(28, 18, 28, 0.65)), url('./assets/bg/office_panorama.jpg') center / cover no-repeat";
 
+precachePortraits();
+renderMetaWallet();
 renderCharacters();
 updateHeroPreview();
 renderBestRecord();
 syncPadVisibility();
+
+if (bootSplash) {
+  bootSplash.classList.add('fade-out');
+  window.setTimeout(() => bootSplash.remove(), 300);
+}

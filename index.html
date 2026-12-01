@@ -9,8 +9,61 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <title>暴走打工人 Angry Worker</title>
+    <style>
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: radial-gradient(circle at 50% 40%, #2a1828 0%, #12101a 75%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        transition: opacity 0.28s ease;
+      }
+      #boot-splash.fade-out { opacity: 0; pointer-events: none; }
+      #boot-splash .boot-title {
+        font-size: clamp(28px, 5vw, 44px);
+        font-weight: 900;
+        color: #ffcc33;
+        text-shadow: 4px 4px 0 #111;
+        letter-spacing: 3px;
+      }
+      #boot-splash .boot-sub {
+        margin-top: 8px;
+        font-size: 13px;
+        color: #d8d2ef;
+        font-weight: 700;
+      }
+      #boot-splash .boot-bar {
+        margin-top: 18px;
+        width: min(260px, 70vw);
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.12);
+        border: 2px solid #111;
+        overflow: hidden;
+      }
+      #boot-splash .boot-bar-inner {
+        height: 100%;
+        width: 45%;
+        background: linear-gradient(90deg, #ff5630, #ffcc33);
+        animation: bootPulse 1s ease-in-out infinite alternate;
+      }
+      @keyframes bootPulse {
+        from { transform: translateX(-15%); }
+        to { transform: translateX(125%); }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash">
+      <div class="boot-title">暴走打工人 V3</div>
+      <div class="boot-sub">正在打卡连接写字楼，请稍候（首次加载资源约几秒）...</div>
+      <div class="boot-bar"><div class="boot-bar-inner"></div></div>
+    </div>
     <div id="app">
       <div id="stage-rotator" class="stage-rotator">
         <div id="stage-frame" class="stage-frame">
@@ -22,6 +75,7 @@
               <!-- 左侧：大立绘英雄展示区 -->
               <div class="hero-showcase">
                 <div class="hero-sunburst"></div>
+                <div id="hero-loading-badge" class="hero-loading-badge hidden">加载立绘中...</div>
                 <img id="hero-preview-img" class="hero-preview-img" src="./assets/heroes/xiaowang_idle.png" alt="角色立绘" />
                 <div class="hero-caption">
                   <div class="hero-name-row">
@@ -36,9 +90,14 @@
               <!-- 右侧：标题 + 模式切换 + 头像选角 + 开干按钮 -->
               <div class="menu-right">
                 <div class="menu-title-block">
-                  <h1 class="game-title">暴走打工人</h1>
+                  <div class="menu-title-row">
+                    <h1 class="game-title">暴走打工人 <span class="ver-pill">V3</span></h1>
+                    <button id="btn-open-shop" class="shop-entry-btn">
+                      💰 N+1黑市 <span id="meta-coin-pill" class="coin-pill">0</span>
+                    </button>
+                  </div>
                   <div class="mode-switch">
-                    <button class="mode-btn active" data-mode="story">职场剧情闯关</button>
+                    <button class="mode-btn active" data-mode="story">写字楼大逃杀</button>
                     <button class="mode-btn" data-mode="endless">18:00 无尽突围</button>
                   </div>
                 </div>
@@ -50,6 +109,48 @@
                   <button id="btn-start-game" class="btn-primary btn-go">拍桌开干！</button>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- 战场资源加载遮罩（彻底告别开打黑屏空白！） -->
+          <div id="loading-overlay" class="overlay hidden">
+            <div class="loading-panel">
+              <div class="badge-tag">18:00 准点暴走加载中</div>
+              <h2 id="loading-title" class="loading-title">正在准备折凳与灭火器...</h2>
+              <div class="loading-bar-track">
+                <div id="loading-bar-fill" class="loading-bar-fill"></div>
+              </div>
+              <p id="loading-tip" class="loading-tip">小贴士：精英怪与Boss有金色护盾，击碎后靠近按 K 触发贴脸处决！</p>
+            </div>
+          </div>
+
+          <!-- 工位黑市与战利品墙 -->
+          <div id="shop-overlay" class="overlay hidden">
+            <div class="shop-panel">
+              <div class="shop-header">
+                <div>
+                  <div class="badge-tag">局外永久养成 · 赔偿金不白拿</div>
+                  <h2 class="shop-title">工位黑市 & 黑历史陈列室</h2>
+                </div>
+                <div class="shop-wallet">💰 N+1 赔偿金：<span id="shop-coin-val">0</span></div>
+              </div>
+              <div id="shop-grid" class="shop-grid"></div>
+              <div class="trophy-section">
+                <div class="trophy-section-title">🏆 黑历史战利品墙</div>
+                <div id="trophy-grid" class="trophy-grid"></div>
+              </div>
+              <div class="shop-footer">
+                <button id="btn-close-shop" class="btn-primary">返回选人开干！</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 电梯爬层二选一 -->
+          <div id="route-overlay" class="overlay hidden">
+            <div class="route-panel">
+              <div class="badge-tag">🛗 写字楼电梯停靠 · 选择下一层路线</div>
+              <h2 id="route-title" class="upgrade-title">叮！电梯门开了，这层去哪闹？</h2>
+              <div id="route-cards" class="route-cards"></div>
             </div>
           </div>
 
@@ -95,6 +196,9 @@
                   <div id="boss-name" class="boss-name">BOSS · 冷面考勤专员</div>
                   <div class="bar-track boss-track">
                     <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+                  </div>
+                  <div id="boss-armor-track" class="bar-track boss-armor-track hidden">
+                    <div id="boss-armor-fill" class="bar-fill boss-armor-fill"></div>
                   </div>
                 </div>
               </div>
@@ -169,10 +273,12 @@
               <div id="result-tag" class="badge-tag">今日战斗报告</div>
               <h2 id="result-title" class="result-title">准点下班成功！</h2>
               <p id="result-subtitle" class="result-subtitle"></p>
+              <div id="result-payout" class="result-payout"></div>
               <div id="result-stats" class="result-stats"></div>
               <div id="result-upgrades" class="result-upgrades"></div>
               <div class="result-actions">
                 <button id="btn-copy-summary" class="btn-secondary">复制战绩发群里</button>
+                <button id="btn-result-shop" class="btn-secondary">💰 进黑市变强</button>
                 <button id="btn-play-again" class="btn-primary">再来一局</button>
                 <button id="btn-back-menu" class="btn-secondary">换个打工人</button>
               </div>

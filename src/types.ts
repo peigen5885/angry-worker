@@ -41,6 +41,14 @@ export interface DialogLine {
   text: string;
 }
 
+export interface RouteChoice {
+  id: string;
+  tag: string;
+  title: string;
+  desc: string;
+  effect: 'elite_double' | 'pantry_heal' | 'printer_boom' | 'server_rage';
+}
+
 export interface WaveSpawnEntry {
   kind: EnemyKind;
   count: number;
@@ -55,12 +63,15 @@ export interface WaveDef {
   arenaWidth: number;
   introBanter?: string;
   cutscene?: DialogLine[];
+  victoryCutscene?: DialogLine[];
+  routeChoices?: RouteChoice[];
   spawns: WaveSpawnEntry[];
   dropCoffee?: boolean;
   dropWaterJug?: boolean;
   dropChair?: boolean;
   dropExtinguisher?: boolean;
   crates?: number;
+  printers?: number;
   isBossWave?: boolean;
 }
 
@@ -79,4 +90,6 @@ export interface RunSummary {
   kills: number;
   waveReached: number;
   upgrades: string[];
+  coinsEarned: number;
+  newTrophies: string[];
 }
