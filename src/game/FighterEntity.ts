@@ -1,0 +1,445 @@
+import Phaser from 'phaser';
+import { EnemyKind } from '../types';
+
+export type FighterState =
+  | 'idle'
+  | 'move'
+  | 'attack'
+  | 'dodge'
+  | 'hurt'
+  | 'juggle'
+  | 'downed'
+  | 'grabbing'
+  | 'grabbed'
+  | 'thrown'
+  | 'boss_windup'
+  | 'boss_charge'
+  | 'boss_dizzy'
+  | 'dead';
+
+export interface FighterRigConfig {
+  roleKey: string;
+  headNormal: string;
+  headRage?: string;
+  headHurt: string;
+  lungePoseTex?: string;
+  bodyWidthScale?: number;
+}
+
+export interface FighterVisual {
+  shadow: Phaser.GameObjects.Image;
+  root: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Container;
+  aura: Phaser.GameObjects.Ellipse;
+  rigContainer: Phaser.GameObjects.Container;
+  armBack: Phaser.GameObjects.Image;
+  legBack: Phaser.GameObjects.Image;
+  legFront: Phaser.GameObjects.Image;
+  torso: Phaser.GameObjects.Image;
+  head: Phaser.GameObjects.Image;
+  armFront: Phaser.GameObjects.Image;
+  weapon?: Phaser.GameObjects.Image;
+  chairSprite: Phaser.GameObjects.Image;
+  dizzyBadge: Phaser.GameObjects.Text;
+  lungeSprite?: Phaser.GameObjects.Image;
+  smearFist: Phaser.GameObjects.Image;
+  labelText?: Phaser.GameObjects.Text;
+  hpBg?: Phaser.GameObjects.Rectangle;
+  hpBar?: Phaser.GameObjects.Rectangle;
+}
+
+export interface Fighter {
+  id: string;
+  isPlayer: boolean;
+  kind: 'player' | EnemyKind;
+  name: string;
+  gx: number;
+  gy: number;
+  gz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  weight: number;
+  scaleFactor: number;
+  rig: FighterRigConfig;
+  baseTint: number | null;
+  state: FighterState;
+  stateTimer: number;
+  animTime: number;
+  walkPhase: number;
+  lastStepHalf: number;
+  hitFlashTimer: number;
+  invulnTimer: number;
+  superArmor: boolean;
+
+  comboStep: number;
+  comboWindowTimer: number;
+  queuedAction: 'light' | 'heavy' | null;
+  attackHitIds: Set<string>;
+  activeStrikeHeavy: boolean;
+  activeStrikeKind: 'light' | 'heavy' | 'stomp' | 'dash' | 'ctrlz' | 'chair' | 'whirlwind' | 'beauty';
+
+  grabbedTarget: Fighter | null;
+  carriedPropKind: 'coffee' | 'waterjug' | 'chair' | null;
+  chairUses: number;
+
+  aiCooldown: number;
+  aiActionTimer: number;
+  bossChargeDirX: number;
+  bossChargeDirY: number;
+
+  visual: FighterVisual;
+}
+
+export function createFighterVisual(
+  scene: Phaser.Scene,
+  opts: {
+    isPlayer: boolean;
+    rig: FighterRigConfig;
+    weaponType: 'fist' | 'keyboard' | 'stylus' | 'box';
+    scaleFactor: number;
+    label?: string;
+    isBoss?: boolean;
+    baseTint?: number | null;
+  }
+): FighterVisual {
+  const shadow = scene.add.image(0, 0, 'tex_shadow').setScale(1.0 * opts.scaleFactor);
+  const root = scene.add.container(0, 0);
+  const body = scene.add.container(0, 0).setScale(opts.scaleFactor);
+
+  const aura = scene.add.ellipse(0, -125, 175, 250, 0xff5a1f, 0).setBlendMode(Phaser.BlendModes.ADD);
+
+  const rigContainer = scene.add.container(0, 0);
+  const bw = opts.rig.bodyWidthScale ?? 1.0;
+
+  // Lead/back boxing arm sits forward-up around chest shoulder so BOTH arms/fists are clearly visible!
+  const armBack = scene.add
+    .image(30 * bw, -146, `rig_arm_back_${opts.rig.roleKey}`)
+    .setOrigin(0.28, 0.25)
+    .setScale(0.90);
+
+  // Both legs sit cleanly underneath the torso waist/belt!
+  const legBack = scene.add
+    .image(-10, -96, `rig_leg_back_${opts.rig.roleKey}`)
+    .setOrigin(0.5, 0.08)
+    .setScale(bw, 1);
+
+  const legFront = scene.add
+    .image(12, -96, `rig_leg_front_${opts.rig.roleKey}`)
+    .setOrigin(0.5, 0.08)
+    .setScale(bw, 1);
+
+  // Torso overlaps hip pivots cleanly so swinging legs never leave gaps
+  const torso = scene.add
+    .image(0, -82, `rig_torso_${opts.rig.roleKey}`)
+    .setOrigin(0.5, 0.92)
+    .setScale(bw, 1);
+
+  // Head sits squarely on shirt collar (zero back-neck gap)
+  const head = scene.add
+    .image(5, -155, opts.rig.headNormal)
+    .setOrigin(0.46, 0.88);
+
+  // Front arm guards slightly lower near ribcage so both fists frame the chest cleanly
+  const armFront = scene.add
+    .image(14 * bw, -135, `rig_arm_${opts.rig.roleKey}`)
+    .setOrigin(0.28, 0.25);
+
+  const dizzyBadge = scene.add
+    .text(8, -252, '💫', { fontSize: '26px' })
+    .setOrigin(0.5)
+    .setVisible(false);
+
+  let weapon: Phaser.GameObjects.Image | undefined;
+  if (opts.weaponType === 'keyboard') {
+    weapon = scene.add.image(56, -122, 'prop_keyboard').setScale(0.95).setRotation(-0.35);
+  } else if (opts.weaponType === 'stylus') {
+    weapon = scene.add.image(44, -144, 'prop_stylus').setScale(0.95).setRotation(-0.55);
+  } else if (opts.weaponType === 'box') {
+    weapon = scene.add.image(-30, -138, 'prop_delivery_box').setScale(0.46).setRotation(-0.18);
+  }
+
+  const chairSprite = scene.add
+    .image(52, -148, 'prop_chair')
+    .setOrigin(0.3, 0.85)
+    .setScale(0.92)
+    .setVisible(false);
+
+  let lungeSprite: Phaser.GameObjects.Image | undefined;
+  if (opts.rig.lungePoseTex) {
+    lungeSprite = scene.add
+      .image(12, 0, opts.rig.lungePoseTex)
+      .setOrigin(0.5, 0.94)
+      .setVisible(false);
+  }
+
+  const smearFist = scene.add.image(122, -126, 'fx_giant_fist').setScale(0.95).setVisible(false);
+
+  rigContainer.add([armBack, legBack, legFront, torso, head, armFront, chairSprite, dizzyBadge]);
+  if (weapon) rigContainer.add(weapon);
+
+  body.add([aura, rigContainer]);
+  if (lungeSprite) body.add(lungeSprite);
+  body.add(smearFist);
+  root.add(body);
+
+  let labelText: Phaser.GameObjects.Text | undefined;
+  let hpBg: Phaser.GameObjects.Rectangle | undefined;
+  let hpBar: Phaser.GameObjects.Rectangle | undefined;
+
+  if (!opts.isPlayer) {
+    const uiTop = -278 * opts.scaleFactor;
+    if (opts.label) {
+      labelText = scene.add
+        .text(0, uiTop, opts.label, {
+          fontSize: opts.isBoss ? '15px' : '12px',
+          fontStyle: 'bold',
+          color: opts.isBoss ? '#ffdf6b' : '#ffffff',
+          stroke: '#111111',
+          strokeThickness: 4
+        })
+        .setOrigin(0.5, 1);
+      root.add(labelText);
+    }
+
+    if (!opts.isBoss) {
+      hpBg = scene.add.rectangle(0, uiTop + 7, 68, 8, 0x111111);
+      hpBar = scene.add.rectangle(-32, uiTop + 7, 64, 5, 0xff4040).setOrigin(0, 0.5);
+      root.add([hpBg, hpBar]);
+    }
+  }
+
+  return {
+    shadow,
+    root,
+    body,
+    aura,
+    rigContainer,
+    armBack,
+    legBack,
+    legFront,
+    torso,
+    head,
+    armFront,
+    weapon,
+    chairSprite,
+    dizzyBadge,
+    lungeSprite,
+    smearFist,
+    labelText,
+    hpBg,
+    hpBar
+  };
+}
+
+export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: boolean } {
+  const v = f.visual;
+  let stepped = false;
+
+  v.shadow.setPosition(f.gx, f.gy);
+  const shadowScale = Math.max(0.35, (1 - f.gz / 320) * 1.05 * f.scaleFactor);
+  v.shadow.setScale(shadowScale);
+  v.shadow.setDepth(f.gy - 2);
+
+  v.root.setPosition(f.gx, f.gy);
+  v.root.setDepth(f.gy);
+
+  // Swap head expression (normal vs rage vs dizzy hurt)
+  const isHurtPose =
+    f.state === 'hurt' ||
+    f.state === 'juggle' ||
+    f.state === 'downed' ||
+    f.state === 'thrown' ||
+    f.state === 'grabbed' ||
+    f.state === 'boss_dizzy' ||
+    f.state === 'dead';
+
+  const targetHead = isHurtPose
+    ? f.rig.headHurt
+    : f.isPlayer && rageActive && f.rig.headRage
+      ? f.rig.headRage
+      : f.rig.headNormal;
+
+  if (v.head.texture.key !== targetHead) {
+    v.head.setTexture(targetHead);
+  }
+  v.dizzyBadge.setVisible(
+    f.state === 'grabbed' || f.state === 'juggle' || f.state === 'boss_dizzy' || f.state === 'thrown'
+  );
+  if (v.dizzyBadge.visible) {
+    v.dizzyBadge.setPosition(8 + Math.sin(f.animTime * 11) * 14, -248 + Math.cos(f.animTime * 11) * 4);
+  }
+
+  // Decide whether to show full heavy-lunge illustration or articulated rig
+  const useLungePose = Boolean(v.lungeSprite && f.state === 'attack' && f.activeStrikeHeavy);
+  v.rigContainer.setVisible(!useLungePose);
+  if (v.lungeSprite) {
+    v.lungeSprite.setVisible(useLungePose);
+  }
+
+  // Hit white flash across all rig sprites
+  const parts: Phaser.GameObjects.Image[] = [v.armBack, v.legBack, v.legFront, v.torso, v.head, v.armFront];
+  if (v.lungeSprite) parts.push(v.lungeSprite);
+
+  for (const part of parts) {
+    if (f.hitFlashTimer > 0) {
+      part.setTintFill(0xffffff);
+    } else if (f.baseTint) {
+      part.setTint(f.baseTint);
+    } else {
+      part.clearTint();
+    }
+  }
+
+  if (f.isPlayer && rageActive) {
+    v.aura.setFillStyle(f.id === 'laozhang' ? 0x24d2ff : 0xff5a1f, 0.42 + Math.sin(f.animTime * 18) * 0.14);
+  } else if (f.state === 'boss_windup' || f.state === 'boss_charge') {
+    v.aura.setFillStyle(0xff2040, 0.44);
+  } else {
+    v.aura.setFillStyle(0xff5a1f, 0);
+  }
+
+  if (v.hpBar) {
+    v.hpBar.width = 64 * Math.max(0, f.hp / f.maxHp);
+  }
+
+  // Reset articulated joint defaults
+  const bw = f.rig.bodyWidthScale ?? 1.0;
+  let liftY = -f.gz;
+  let bodyAngle = 0;
+  let scaleX = f.facing * f.scaleFactor;
+  let scaleY = f.scaleFactor;
+
+  v.armBack.setAngle(-6).setPosition(30 * bw, -146).setScale(0.90);
+  v.legBack.setAngle(0).setPosition(-10, -96);
+  v.legFront.setAngle(0).setPosition(12, -96);
+  v.torso.setAngle(0).setPosition(0, -82);
+  v.head.setAngle(0).setPosition(5, -155);
+  v.armFront.setAngle(4).setPosition(14 * bw, -135).setScale(1);
+
+  if (f.state === 'move' || f.state === 'boss_charge' || f.state === 'grabbing') {
+    const speedMag = Math.hypot(f.vx, f.vy);
+    const isMoving = speedMag > 25 || f.state === 'boss_charge';
+    if (isMoving) {
+      const freq = f.state === 'boss_charge' ? 18 : speedMag > 290 ? 15 : 11;
+      const phase = f.walkPhase;
+      const swing = Math.sin(phase);
+      const bob = Math.abs(Math.cos(phase));
+
+      // Detect each half-step footplant for dust puffs
+      const currentHalf = Math.floor(phase / Math.PI);
+      if (currentHalf !== f.lastStepHalf) {
+        f.lastStepHalf = currentHalf;
+        stepped = true;
+      }
+
+      // Expressive alternating leg stride + knee lift + two-arm counter-swing!
+      v.legFront.setAngle(swing * 42);
+      v.legBack.setAngle(-swing * 42);
+      v.legFront.setY(-96 - Math.max(0, swing) * 9);
+      v.legBack.setY(-96 - Math.max(0, -swing) * 9);
+
+      v.armFront.setAngle(-swing * 36);
+      v.armBack.setAngle(-6 + swing * 32);
+      v.torso.setAngle(6 + swing * 4);
+      v.head.setAngle(-4 + swing * 4);
+      v.head.setY(-155 - bob * 5);
+      liftY -= bob * 10;
+      bodyAngle = speedMag > 290 ? 7 : 3;
+      void freq;
+    }
+  } else if (f.state === 'attack') {
+    if (f.activeStrikeKind === 'whirlwind') {
+      bodyAngle = (f.animTime * 980) % 360;
+      v.legFront.setAngle(48);
+      v.legBack.setAngle(-48);
+      v.armFront.setAngle(-45);
+      v.armBack.setAngle(45);
+    } else if (!useLungePose) {
+      // Snappy jab/hook/chair swing twist on articulated rig
+      const alt = f.comboStep % 2 === 0;
+      v.torso.setAngle(14);
+      v.head.setAngle(-8);
+      v.legFront.setAngle(-20);
+      v.legBack.setAngle(24);
+      v.armBack.setAngle(48);
+      v.armFront.setPosition((alt ? 48 : 40) * bw, -144).setAngle(-34).setScale(alt ? 1.35 : 1.18);
+      if (v.weapon) {
+        if (f.id === 'amei') {
+          v.weapon.setPosition(82, -138).setRotation(0.42).setScale(1.15);
+        } else if (f.id === 'xiaoge') {
+          v.weapon.setPosition(-28, -138);
+        } else {
+          v.weapon.setPosition(86, -124);
+        }
+      }
+    }
+    scaleX *= 1.05;
+    scaleY *= 0.97;
+  } else if (f.state === 'downed' || f.state === 'dead') {
+    bodyAngle = -86;
+    liftY = -28 - f.gz;
+    v.legFront.setAngle(12);
+    v.legBack.setAngle(-15);
+  } else if (f.state === 'juggle' || f.state === 'thrown') {
+    // Wild flailing limbs in mid-air!
+    bodyAngle = Math.sin(f.animTime * 15) * 42;
+    const flail = Math.sin(f.animTime * 22);
+    v.legFront.setAngle(flail * 42);
+    v.legBack.setAngle(-flail * 42);
+    v.armFront.setAngle(-65 + flail * 30);
+    v.armBack.setAngle(65 - flail * 30);
+    v.head.setAngle(-15);
+  } else if (f.state === 'hurt' || f.state === 'boss_dizzy') {
+    bodyAngle = f.state === 'boss_dizzy' ? Math.sin(f.animTime * 9) * 8 : -11;
+    v.head.setAngle(-12);
+    v.armFront.setAngle(25);
+    v.armBack.setAngle(-20);
+  } else if (f.state === 'dodge') {
+    bodyAngle = 18;
+    v.legFront.setAngle(30);
+    v.legBack.setAngle(-32);
+    v.armFront.setAngle(-30);
+    v.armBack.setAngle(32);
+  } else {
+    // Idle combat breathing bounce
+    const breathe = Math.sin(f.animTime * 4.5);
+    v.torso.setY(-82 + breathe * 2);
+    v.head.setY(-155 + breathe * 3);
+    v.armFront.setY(-135 + breathe * 3).setAngle(4 + breathe * 5);
+    v.armBack.setY(-146 + breathe * 3).setAngle(-6 - breathe * 5);
+    v.legFront.setAngle(6);
+    v.legBack.setAngle(-10);
+  }
+
+  v.chairSprite.setVisible(f.carriedPropKind === 'chair' && f.state !== 'downed' && f.state !== 'dead');
+  if (v.chairSprite.visible) {
+    if (f.state === 'attack' && f.activeStrikeKind === 'chair') {
+      v.chairSprite.setPosition(84, -124).setRotation(0.85).setScale(1.16);
+    } else {
+      v.chairSprite.setPosition(38, -148).setRotation(-0.42).setScale(0.92);
+    }
+  }
+
+  if (v.weapon && f.state !== 'attack') {
+    v.weapon.setVisible(f.state !== 'downed' && f.state !== 'dead');
+    if (f.id === 'amei') {
+      v.weapon.setPosition(44, -144 + (f.state === 'move' ? Math.sin(f.walkPhase) * 4 : 0)).setRotation(-0.55).setScale(0.95);
+    } else if (f.id === 'xiaoge') {
+      v.weapon.setPosition(-30, -138 + (f.state === 'move' ? Math.sin(f.walkPhase) * 4 : 0)).setRotation(-0.18).setScale(0.46);
+    } else {
+      v.weapon.setPosition(56, -122 + (f.state === 'move' ? Math.sin(f.walkPhase) * 6 : 0));
+    }
+  } else if (v.weapon && useLungePose) {
+    v.weapon.setVisible(false);
+  }
+
+  v.body.setPosition(0, liftY);
+  v.body.setScale(scaleX, scaleY);
+  v.body.setAngle(bodyAngle);
+
+  return { stepped };
+}

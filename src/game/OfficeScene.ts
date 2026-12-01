@@ -1,0 +1,2217 @@
+import Phaser from 'phaser';
+import { sfx } from '../audio/sfx';
+import {
+  ATTACK_BANTERS,
+  BOSS_INTRO_LINES,
+  HURT_BANTERS,
+  NPC_NAMES,
+  PLAYER_RAGE_LINES
+} from '../data/banter';
+import { getCharacterById } from '../data/characters';
+import { UPGRADES } from '../data/upgrades';
+import { buildEndlessWave, STORY_WAVES } from '../data/waves';
+import { ensureGameTextures, preloadGameAssets } from '../graphics/spriteFactory';
+import { InputManager } from '../input/InputManager';
+import {
+  CharacterProfile,
+  EnemyKind,
+  GameMode,
+  RunSummary,
+  UpgradeDef,
+  WaveDef
+} from '../types';
+import { createFighterVisual, Fighter, FighterRigConfig, syncFighterVisual } from './FighterEntity';
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  rage: number;
+  score: number;
+  combo: number;
+  waveLabel: string;
+  coffeeTimer: number;
+  rageActive: boolean;
+  heavyLabel: string;
+  lightLabel: string;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+}
+
+export interface SceneCallbacks {
+  onHudUpdate: (hud: HudSnapshot) => void;
+  onToast: (msg: string) => void;
+  onRequestUpgrade: (choices: UpgradeDef[], onPick: (upgradeId: string) => void) => void;
+  onRunEnd: (summary: RunSummary) => void;
+}
+
+interface FloorProp {
+  id: string;
+  kind: 'coffee' | 'waterjug' | 'chair';
+  gx: number;
+  gy: number;
+  gz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  thrown: boolean;
+  hitIds: Set<string>;
+  shadow: Phaser.GameObjects.Image;
+  sprite: Phaser.GameObjects.Image;
+}
+
+interface BoomerangBox {
+  sprite: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
+  gx: number;
+  gy: number;
+  vx: number;
+  returning: boolean;
+  timer: number;
+  hitOutIds: Set<string>;
+  hitBackIds: Set<string>;
+}
+
+interface SlowZone {
+  gx: number;
+  gy: number;
+  radius: number;
+  life: number;
+  circle: Phaser.GameObjects.Ellipse;
+}
+
+interface PsdBomb {
+  sprite: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
+  gx: number;
+  gy: number;
+  gz: number;
+  vz: number;
+  exploded: boolean;
+}
+
+interface PaperProjectile {
+  gx: number;
+  gy: number;
+  gz: number;
+  vx: number;
+  damage: number;
+  slowsPlayer: boolean;
+  life: number;
+  shadow: Phaser.GameObjects.Image;
+  sprite: Phaser.GameObjects.Image;
+}
+
+interface PieTrap {
+  gx: number;
+  gy: number;
+  timer: number;
+  duration: number;
+  radius: number;
+  damage: number;
+  outer: Phaser.GameObjects.Arc;
+  inner: Phaser.GameObjects.Arc;
+  label: Phaser.GameObjects.Text;
+}
+
+interface FloatingParticle {
+  sprite: Phaser.GameObjects.Image;
+  gx: number;
+  gy: number;
+  gz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rotSpeed: number;
+  life: number;
+}
+
+export interface SceneStartConfig {
+  mode: GameMode;
+  characterId: string;
+}
+
+const VIRTUAL_W = 1280;
+const VIRTUAL_H = 720;
+const FLOOR_MIN_Y = 476;
+const FLOOR_MAX_Y = 680;
+const GRAVITY = 2400;
+
+export class OfficeScene extends Phaser.Scene {
+  private inputMgr!: InputManager;
+  private callbacks!: SceneCallbacks;
+  private startCfg!: SceneStartConfig;
+  private profile!: CharacterProfile;
+
+  private worldWidth = 3960;
+  private arenaMinX = 0;
+  private arenaMaxX = 1280;
+  private cameraLocked = false;
+  private camX = 0;
+
+  private player!: Fighter;
+  private enemies: Fighter[] = [];
+  private props: FloorProp[] = [];
+  private projectiles: PaperProjectile[] = [];
+  private pieTraps: PieTrap[] = [];
+  private particles: FloatingParticle[] = [];
+  private boomerangs: BoomerangBox[] = [];
+  private slowZones: SlowZone[] = [];
+  private psdBombs: PsdBomb[] = [];
+  private bossWarningGraphics!: Phaser.GameObjects.Graphics;
+
+  private nextId = 1;
+  private rageValue = 0;
+  private rageTimer = 0;
+  private coffeeTimer = 0;
+  private dodgeBuffTimer = 0;
+  private idleHealTimer = 0;
+  private slowTimer = 0;
+  private hitStopTimer = 0;
+  private bulletTimeTimer = 0;
+  private activeBanters = 0;
+
+  private score = 0;
+  private kills = 0;
+  private combo = 0;
+  private maxCombo = 0;
+  private comboDecayTimer = 0;
+
+  private upgradeStacks = new Map<string, number>();
+  private pickedUpgradeNames: string[] = [];
+
+  private currentWaveIdx = 0;
+  private waveActive = false;
+  private activeWaveLabel = '向工位进发 →';
+  private pausedForUpgrade = false;
+  private runFinished = false;
+  private hudSyncTimer = 0;
+
+  private goIndicator!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super({ key: 'OfficeScene' });
+  }
+
+  public init(data: SceneStartConfig): void {
+    this.startCfg = data?.characterId ? data : { mode: 'story', characterId: 'xiaowang' };
+  }
+
+  public preload(): void {
+    preloadGameAssets(this);
+  }
+
+  public create(): void {
+    ensureGameTextures(this);
+
+    this.inputMgr = this.registry.get('inputMgr') as InputManager;
+    this.callbacks = this.registry.get('callbacks') as SceneCallbacks;
+    this.profile = getCharacterById(this.startCfg.characterId);
+
+    this.resetRunState();
+    this.worldWidth = this.startCfg.mode === 'story' ? 4800 : 1400;
+
+    this.cameras.main.setBounds(0, 0, this.worldWidth, VIRTUAL_H);
+    this.drawOfficeWorld();
+
+    this.bossWarningGraphics = this.add.graphics().setDepth(350);
+
+    this.spawnPlayer();
+
+    this.goIndicator = this.add
+      .text(VIRTUAL_W - 125, 220, '继续向右走 ➔', {
+        fontSize: '26px',
+        fontStyle: 'bold',
+        color: '#ffcc33',
+        stroke: '#111111',
+        strokeThickness: 6
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(2000)
+      .setVisible(false);
+
+    if (this.startCfg.mode === 'endless') {
+      this.arenaMinX = 60;
+      this.arenaMaxX = 1340;
+      this.cameraLocked = true;
+      this.camX = 60;
+      this.cameras.main.scrollX = this.camX;
+      this.startWave(buildEndlessWave(1));
+    } else {
+      this.arenaMinX = 0;
+      this.arenaMaxX = this.worldWidth;
+      this.cameraLocked = false;
+      this.activeWaveLabel = '第 1 关 · 早高峰办公室';
+      this.callbacks.onToast('向右前进清理打卡区！');
+      this.goIndicator.setVisible(true);
+    }
+
+    this.pushHud(true);
+  }
+
+  private resetRunState(): void {
+    this.enemies = [];
+    this.props = [];
+    this.projectiles = [];
+    this.pieTraps = [];
+    this.particles = [];
+    this.boomerangs = [];
+    this.slowZones = [];
+    this.psdBombs = [];
+    this.nextId = 1;
+    this.rageValue = 20;
+    this.rageTimer = 0;
+    this.coffeeTimer = 0;
+    this.dodgeBuffTimer = 0;
+    this.idleHealTimer = 0;
+    this.slowTimer = 0;
+    this.hitStopTimer = 0;
+    this.bulletTimeTimer = 0;
+    this.activeBanters = 0;
+    this.score = 0;
+    this.kills = 0;
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.comboDecayTimer = 0;
+    this.upgradeStacks.clear();
+    this.pickedUpgradeNames = [];
+    this.currentWaveIdx = 0;
+    this.waveActive = false;
+    this.pausedForUpgrade = false;
+    this.runFinished = false;
+    this.camX = 0;
+  }
+
+  private drawOfficeWorld(): void {
+    if (this.startCfg.mode === 'endless') {
+      // Endless arena shows the clean sunset windows + meeting whiteboard + end water cooler
+      this.add
+        .image(0, 0, 'bg_office_wide')
+        .setOrigin(0, 0)
+        .setCrop(1160, 0, 1400, 720)
+        .setPosition(-1160, 0)
+        .setDepth(-400);
+      return;
+    }
+
+    // Story corridor across 4800px: clean non-mirrored panorama segments with CEO end-room!
+    this.add
+      .image(0, 0, 'bg_office_wide')
+      .setOrigin(0, 0)
+      .setCrop(0, 0, 2150, 720)
+      .setDepth(-400);
+
+    this.add
+      .image(2150 - 750, 0, 'bg_office_wide')
+      .setOrigin(0, 0)
+      .setCrop(750, 0, 1500, 720)
+      .setDepth(-400);
+
+    this.add
+      .image(3650 - 1150, 0, 'bg_office_wide')
+      .setOrigin(0, 0)
+      .setCrop(1150, 0, 1410, 720)
+      .setDepth(-400);
+  }
+
+  private spawnPlayer(): void {
+    const p = this.profile;
+    let rig: FighterRigConfig = {
+      roleKey: 'white',
+      headNormal: 'rig_head_xiaowang',
+      headRage: 'rig_head_xiaowang_rage',
+      headHurt: 'rig_head_dizzy',
+      lungePoseTex: 'pose_xiaowang_punch'
+    };
+
+    if (p.id === 'laozhang') {
+      rig = {
+        roleKey: 'laozhang',
+        headNormal: 'rig_head_laozhang',
+        headHurt: 'rig_head_laozhang_dizzy',
+        lungePoseTex: 'pose_laozhang_punch'
+      };
+    } else if (p.id === 'xiaoge') {
+      rig = {
+        roleKey: 'xiaoge',
+        headNormal: 'rig_head_xiaoge',
+        headRage: 'rig_head_xiaoge',
+        headHurt: 'rig_head_xiaoge_dizzy'
+      };
+    } else if (p.id === 'amei') {
+      rig = {
+        roleKey: 'amei',
+        headNormal: 'rig_head_amei',
+        headRage: 'rig_head_amei_rage',
+        headHurt: 'rig_head_amei_rage'
+      };
+    }
+
+    const scaleFactor = 0.88;
+    const visual = createFighterVisual(this, {
+      isPlayer: true,
+      rig,
+      weaponType: p.weaponType,
+      scaleFactor
+    });
+
+    this.player = {
+      id: p.id,
+      isPlayer: true,
+      kind: 'player',
+      name: p.name,
+      gx: 190,
+      gy: 580,
+      gz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facing: 1,
+      hp: p.maxHp,
+      maxHp: p.maxHp,
+      weight: 6,
+      scaleFactor,
+      rig,
+      baseTint: null,
+      state: 'idle',
+      stateTimer: 0,
+      animTime: 0,
+      walkPhase: 0,
+      lastStepHalf: 0,
+      hitFlashTimer: 0,
+      invulnTimer: 0,
+      superArmor: false,
+      comboStep: 0,
+      comboWindowTimer: 0,
+      queuedAction: null,
+      attackHitIds: new Set(),
+      activeStrikeHeavy: false,
+      activeStrikeKind: 'light',
+      grabbedTarget: null,
+      carriedPropKind: null,
+      chairUses: 0,
+      aiCooldown: 0,
+      aiActionTimer: 0,
+      bossChargeDirX: 1,
+      bossChargeDirY: 0,
+      visual
+    };
+    syncFighterVisual(this.player, false);
+  }
+
+  private spawnEnemy(kind: EnemyKind, gx: number, gy: number): Fighter {
+    const id = `enemy_${this.nextId++}`;
+    let name = NPC_NAMES[Math.floor(Math.random() * NPC_NAMES.length)];
+    let maxHp = 105;
+    let weight = 3;
+    let scaleFactor = 0.82;
+    let superArmor = false;
+    let isBoss = false;
+    let baseTint: number | null = null;
+    let rig: FighterRigConfig = {
+      roleKey: 'intern',
+      headNormal: 'rig_head_intern',
+      headHurt: 'rig_head_intern_dizzy'
+    };
+
+    if (kind === 'coffee_rush') {
+      name = '内卷咖啡怪';
+      maxHp = 95;
+      rig = {
+        roleKey: 'coffee',
+        headNormal: 'rig_head_coffee',
+        headHurt: 'rig_head_coffee_dizzy'
+      };
+    } else if (kind === 'ppt_slinger') {
+      name = 'PPT赋能怪';
+      maxHp = 120;
+      rig = {
+        roleKey: 'ppt',
+        headNormal: 'rig_head_ppt',
+        headHurt: 'rig_head_ppt'
+      };
+    } else if (kind === 'blame_elite') {
+      name = '甩锅主管';
+      maxHp = 260;
+      weight = 6;
+      scaleFactor = 0.96;
+      superArmor = true;
+      rig = {
+        roleKey: 'elite',
+        headNormal: 'rig_head_manager',
+        headHurt: 'rig_head_manager',
+        bodyWidthScale: 1.18
+      };
+    } else if (kind === 'boss_hr') {
+      name = 'BOSS·冷面考勤专员';
+      maxHp = 580;
+      weight = 10;
+      scaleFactor = 1.14;
+      superArmor = true;
+      isBoss = true;
+      rig = {
+        roleKey: 'boss',
+        headNormal: 'rig_head_boss',
+        headHurt: 'rig_head_boss_dizzy',
+        lungePoseTex: 'pose_boss_punch',
+        bodyWidthScale: 1.12
+      };
+    } else if (kind === 'boss_pie') {
+      name = '终极魔王·画饼董事长';
+      maxHp = 780;
+      weight = 10;
+      scaleFactor = 1.18;
+      superArmor = true;
+      isBoss = true;
+      rig = {
+        roleKey: 'boss',
+        headNormal: 'rig_head_boss_pie',
+        headHurt: 'rig_head_boss_pie',
+        lungePoseTex: 'pose_boss_pie',
+        bodyWidthScale: 1.24
+      };
+    }
+
+    if (this.startCfg.mode === 'endless') {
+      const waveScale = 1 + this.currentWaveIdx * 0.12;
+      maxHp = Math.round(maxHp * waveScale);
+    }
+
+    const visual = createFighterVisual(this, {
+      isPlayer: false,
+      rig,
+      weaponType: 'fist',
+      scaleFactor,
+      label: name,
+      isBoss,
+      baseTint
+    });
+
+    const f: Fighter = {
+      id,
+      isPlayer: false,
+      kind,
+      name,
+      gx,
+      gy: Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 12, FLOOR_MAX_Y - 12),
+      gz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facing: gx > this.player.gx ? -1 : 1,
+      hp: maxHp,
+      maxHp,
+      weight,
+      scaleFactor,
+      rig,
+      baseTint,
+      state: 'idle',
+      stateTimer: 0,
+      animTime: Math.random() * 4,
+      walkPhase: Math.random() * Math.PI * 2,
+      lastStepHalf: 0,
+      hitFlashTimer: 0,
+      invulnTimer: 0,
+      superArmor,
+      comboStep: 0,
+      comboWindowTimer: 0,
+      queuedAction: null,
+      attackHitIds: new Set(),
+      activeStrikeHeavy: false,
+      activeStrikeKind: 'light',
+      grabbedTarget: null,
+      carriedPropKind: null,
+      chairUses: 0,
+      aiCooldown: 0.5 + Math.random() * 0.85,
+      aiActionTimer: 0,
+      bossChargeDirX: -1,
+      bossChargeDirY: 0,
+      visual
+    };
+
+    this.enemies.push(f);
+    syncFighterVisual(f, false);
+    return f;
+  }
+
+  private spawnProp(kind: 'coffee' | 'waterjug' | 'chair', gx: number, gy: number): void {
+    const tex = kind === 'coffee' ? 'prop_coffee' : kind === 'chair' ? 'prop_chair' : 'prop_waterjug';
+    const clampedY = Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 15, FLOOR_MAX_Y - 15);
+    const shadow = this.add.image(gx, clampedY, 'tex_shadow').setScale(0.62).setDepth(clampedY - 2);
+    const sprite = this.add.image(gx, clampedY - 26, tex).setScale(kind === 'chair' ? 0.84 : 0.92).setDepth(clampedY);
+    this.props.push({
+      id: `prop_${this.nextId++}`,
+      kind,
+      gx,
+      gy: clampedY,
+      gz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      thrown: false,
+      hitIds: new Set(),
+      shadow,
+      sprite
+    });
+  }
+
+  private spawnWalkDust(gx: number, gy: number, facing: 1 | -1): void {
+    const dust = this.add
+      .image(gx - facing * 18, gy - 4, 'fx_dust')
+      .setScale(0.7)
+      .setAlpha(0.75)
+      .setDepth(gy - 3);
+    this.tweens.add({
+      targets: dust,
+      x: dust.x - facing * 22,
+      y: dust.y - 10,
+      scale: 1.15,
+      alpha: 0,
+      duration: 280,
+      onComplete: () => dust.destroy()
+    });
+  }
+
+  private startWave(wave: WaveDef): void {
+    this.waveActive = true;
+    this.activeWaveLabel = wave.label;
+    this.goIndicator.setVisible(false);
+
+    if (this.startCfg.mode === 'story') {
+      this.arenaMinX = Math.max(0, wave.triggerX - 180);
+      this.arenaMaxX = Math.min(this.worldWidth, this.arenaMinX + wave.arenaWidth);
+      this.cameraLocked = true;
+    }
+
+    if (wave.storyBeat) {
+      this.spawnStoryBeatBanner(wave.storyBeat);
+    } else if (wave.introBanter) {
+      this.callbacks.onToast(wave.introBanter);
+    }
+
+    if (wave.isBossWave) {
+      sfx.playBossAlarm();
+      this.cameras.main.shake(260, 0.008);
+    }
+
+    for (const group of wave.spawns) {
+      for (let i = 0; i < group.count; i++) {
+        const side: 'left' | 'right' = group.side === 'both' ? (i % 2 === 0 ? 'right' : 'left') : group.side;
+        const spread = 60 + (i % 4) * 72;
+        const spawnX =
+          side === 'right'
+            ? Math.max(this.arenaMinX + 70, this.arenaMaxX - spread)
+            : Math.min(this.arenaMaxX - 70, this.arenaMinX + spread);
+        const laneStep = (FLOOR_MAX_Y - FLOOR_MIN_Y - 70) / 4;
+        const spawnY = FLOOR_MIN_Y + 35 + ((i * 1.37) % 4) * laneStep;
+        const enemy = this.spawnEnemy(group.kind, spawnX, spawnY);
+        if (group.kind === 'boss_hr' || group.kind === 'boss_pie') {
+          this.showBanter(enemy, BOSS_INTRO_LINES[group.kind], '#ffdf6b', true);
+        }
+      }
+    }
+
+    if (wave.dropCoffee) {
+      this.spawnProp(
+        'coffee',
+        (this.arenaMinX + this.arenaMaxX) * 0.5 + (Math.random() - 0.5) * 320,
+        FLOOR_MIN_Y + 55 + Math.random() * 120
+      );
+    }
+    if (wave.dropWaterJug) {
+      this.spawnProp(
+        'waterjug',
+        (this.arenaMinX + this.arenaMaxX) * 0.5 + (Math.random() - 0.5) * 360,
+        FLOOR_MIN_Y + 65 + Math.random() * 120
+      );
+    }
+    if (wave.dropChair || this.startCfg.mode === 'endless') {
+      this.spawnProp(
+        'chair',
+        (this.arenaMinX + this.arenaMaxX) * 0.5 + (Math.random() - 0.5) * 280,
+        FLOOR_MIN_Y + 75 + Math.random() * 110
+      );
+    }
+  }
+
+  private spawnStoryBeatBanner(beat: { timeLabel: string; title: string; line: string }): void {
+    this.callbacks.onToast('');
+    const panel = this.add.container(VIRTUAL_W * 0.5, 118).setScrollFactor(0).setDepth(2400).setAlpha(0);
+    const bg = this.add.rectangle(0, 0, 740, 74, 0x12101a, 0.92).setStrokeStyle(3, 0xffcc33, 1);
+    const tTime = this.add
+      .text(-350, -24, `${beat.timeLabel} · ${beat.title}`, {
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: '#ffcc33'
+      })
+      .setOrigin(0, 0.5);
+    const tLine = this.add
+      .text(-350, 8, beat.line, {
+        fontSize: '13px',
+        color: '#f4f2ff',
+        wordWrap: { width: 700 }
+      })
+      .setOrigin(0, 0.5);
+    panel.add([bg, tTime, tLine]);
+    this.tweens.add({
+      targets: panel,
+      alpha: 1,
+      duration: 240,
+      hold: 4200,
+      yoyo: true,
+      onComplete: () => panel.destroy()
+    });
+  }
+
+  public update(_time: number, deltaMs: number): void {
+    if (this.pausedForUpgrade || this.runFinished) return;
+
+    const rawDt = Math.min(0.05, deltaMs / 1000);
+
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer -= rawDt;
+      this.updateParticles(rawDt);
+      return;
+    }
+
+    const worldScale = this.bulletTimeTimer > 0 ? 0.38 : 1;
+    const enemyDt = rawDt * worldScale;
+
+    if (this.bulletTimeTimer > 0) this.bulletTimeTimer -= rawDt;
+    if (this.rageTimer > 0) {
+      this.rageTimer -= rawDt;
+      this.rageValue = Math.max(0, (this.rageTimer / this.getRageDuration()) * 100);
+    }
+    if (this.coffeeTimer > 0) this.coffeeTimer -= rawDt;
+    if (this.dodgeBuffTimer > 0) this.dodgeBuffTimer -= rawDt;
+    if (this.slowTimer > 0) this.slowTimer -= rawDt;
+    if (this.comboDecayTimer > 0) {
+      this.comboDecayTimer -= rawDt;
+      if (this.comboDecayTimer <= 0) {
+        this.combo = 0;
+      }
+    }
+
+    this.updatePlayer(rawDt);
+    this.updateEnemies(enemyDt);
+    this.updateProps(rawDt);
+    this.updateBoomerangs(rawDt);
+    this.updateSlowZones(rawDt);
+    this.updatePsdBombs(rawDt);
+    this.updateProjectiles(enemyDt);
+    this.updatePieTraps(enemyDt);
+    this.updateParticles(rawDt);
+    this.updateWaveProgress();
+    this.updateCamera(rawDt);
+
+    this.hudSyncTimer += rawDt;
+    if (this.hudSyncTimer >= 0.05) {
+      this.hudSyncTimer = 0;
+      this.pushHud(false);
+    }
+  }
+
+  private getStack(id: string): number {
+    return this.upgradeStacks.get(id) ?? 0;
+  }
+
+  private getRageDuration(): number {
+    return 10 + this.getStack('high_pressure') * 3;
+  }
+
+  private getPlayerDamageMultiplier(): number {
+    let mult = 1 + this.getStack('keyboard_fury') * 0.22;
+    if (this.rageTimer > 0) mult *= 1.35;
+    if (this.dodgeBuffTimer > 0) mult *= 1.4;
+    return mult;
+  }
+
+  private getSpeedMultiplier(): number {
+    let mult = 1 + this.getStack('iced_americano') * 0.15;
+    if (this.coffeeTimer > 0) mult *= 1.35;
+    if (this.rageTimer > 0) mult *= 1.25;
+    if (this.slowTimer > 0) mult *= 0.65;
+    return mult;
+  }
+
+  private getAttackSpeedMultiplier(): number {
+    let mult = 1 + this.getStack('iced_americano') * 0.15;
+    if (this.coffeeTimer > 0) mult *= 1.32;
+    if (this.rageTimer > 0) mult *= 1.35;
+    return mult;
+  }
+
+  private updatePlayer(dt: number): void {
+    const p = this.player;
+    const snap = this.inputMgr.consume();
+
+    p.animTime += dt;
+    if (p.hitFlashTimer > 0) p.hitFlashTimer -= dt;
+    if (p.invulnTimer > 0) p.invulnTimer -= dt;
+    if (p.comboWindowTimer > 0) {
+      p.comboWindowTimer -= dt;
+      if (p.comboWindowTimer <= 0) {
+        p.comboStep = 0;
+      }
+    }
+
+    if (snap.rageJustPressed && this.rageValue >= 100 && this.rageTimer <= 0 && p.state !== 'dead') {
+      this.triggerRageBurst();
+    }
+
+    if (snap.dodgeJustPressed && p.state !== 'dodge' && p.state !== 'hurt' && p.state !== 'dead') {
+      this.startPlayerDodge(snap.moveX, snap.moveY);
+    }
+
+    if (p.state === 'attack') {
+      if (snap.lightJustPressed) p.queuedAction = 'light';
+      if (snap.heavyJustPressed) p.queuedAction = 'heavy';
+    }
+
+    if (p.state === 'idle' || p.state === 'move' || p.state === 'grabbing') {
+      if (snap.heavyJustPressed) {
+        this.handlePlayerHeavy();
+      } else if (snap.lightJustPressed) {
+        this.handlePlayerLight();
+      }
+    }
+
+    if (p.state === 'attack') {
+      p.stateTimer -= dt;
+      p.gx += p.vx * dt;
+      p.gy += p.vy * dt;
+      p.vx *= Math.pow(0.05, dt);
+      this.checkPlayerActiveAttackHits();
+
+      if (p.stateTimer <= 0) {
+        p.visual.smearFist.setVisible(false);
+        if (p.visual.weapon) p.visual.weapon.setRotation(-0.35).setScale(0.95);
+
+        const next = p.queuedAction;
+        p.queuedAction = null;
+        if (next === 'light') {
+          this.handlePlayerLight();
+        } else if (next === 'heavy') {
+          this.handlePlayerHeavy();
+        } else {
+          p.state = 'idle';
+        }
+      }
+    } else if (p.state === 'dodge') {
+      p.stateTimer -= dt;
+      p.gx += p.vx * dt;
+      p.gy += p.vy * dt;
+      if (p.stateTimer <= 0) {
+        p.state = 'idle';
+        p.vx = 0;
+        p.vy = 0;
+      }
+    } else if (p.state === 'hurt') {
+      p.stateTimer -= dt;
+      p.gx += p.vx * dt;
+      p.vx *= Math.pow(0.02, dt);
+      if (p.stateTimer <= 0) {
+        p.state = 'idle';
+      }
+    } else if (p.state === 'idle' || p.state === 'move' || p.state === 'grabbing') {
+      const mag = Math.hypot(snap.moveX, snap.moveY);
+      if (mag > 0.08) {
+        p.state = p.state === 'grabbing' ? 'grabbing' : 'move';
+        const baseSpd = snap.running && p.state !== 'grabbing' ? this.profile.runSpeed : this.profile.walkSpeed;
+        const speed = baseSpd * this.getSpeedMultiplier() * (p.state === 'grabbing' ? 0.72 : 1);
+        p.vx = snap.moveX * speed;
+        p.vy = snap.moveY * speed * 0.68;
+        p.gx += p.vx * dt;
+        p.gy += p.vy * dt;
+        p.walkPhase += dt * (snap.running ? 15 : 11);
+        if (Math.abs(snap.moveX) > 0.12 && p.state !== 'grabbing') {
+          p.facing = snap.moveX > 0 ? 1 : -1;
+        }
+        this.idleHealTimer = 0;
+      } else {
+        if (p.state === 'move') p.state = 'idle';
+        p.vx = 0;
+        p.vy = 0;
+        if (p.state === 'idle' && p.hp < p.maxHp && this.waveActive) {
+          this.idleHealTimer += dt;
+          if (this.idleHealTimer >= 2.8) {
+            this.idleHealTimer = 1.4;
+            const heal = 8;
+            p.hp = Math.min(p.maxHp, p.hp + heal);
+            this.spawnFloatingText(p.gx, p.gy - 230, `带薪摸鱼 +${heal}`, '#5bff9c');
+          }
+        }
+      }
+    }
+
+    if (p.grabbedTarget) {
+      if (p.grabbedTarget.hp <= 0 || p.grabbedTarget.state === 'dead') {
+        p.grabbedTarget = null;
+        if (p.state === 'grabbing') p.state = 'idle';
+      } else {
+        p.grabbedTarget.gx = p.gx + p.facing * 52;
+        p.grabbedTarget.gy = p.gy + 2;
+        p.grabbedTarget.gz = 115;
+        p.grabbedTarget.facing = p.facing;
+      }
+    }
+
+    p.gx = Phaser.Math.Clamp(p.gx, this.arenaMinX + 52, this.arenaMaxX - 52);
+    p.gy = Phaser.Math.Clamp(p.gy, FLOOR_MIN_Y + 12, FLOOR_MAX_Y - 12);
+
+    const { stepped } = syncFighterVisual(p, this.rageTimer > 0);
+    if (stepped && p.state === 'move') {
+      this.spawnWalkDust(p.gx, p.gy, p.facing);
+    }
+  }
+
+  private autoAlignY(): void {
+    const p = this.player;
+    let best: Fighter | null = null;
+    let bestScore = 9999;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.state === 'grabbed') continue;
+      const dx = (e.gx - p.gx) * p.facing;
+      const dy = Math.abs(e.gy - p.gy);
+      if (dx >= -30 && dx <= this.profile.attackRange + 55 && dy <= 48) {
+        const s = dy + Math.abs(dx) * 0.25;
+        if (s < bestScore) {
+          bestScore = s;
+          best = e;
+        }
+      }
+    }
+    if (best) {
+      p.gy = Phaser.Math.Linear(p.gy, best.gy, 0.48);
+    }
+  }
+
+  private startPlayerDodge(mx: number, my: number): void {
+    const p = this.player;
+    if (p.grabbedTarget) {
+      p.grabbedTarget.state = 'juggle';
+      p.grabbedTarget.vz = 150;
+      p.grabbedTarget = null;
+    }
+    p.visual.smearFist.setVisible(false);
+    p.state = 'dodge';
+    const invulnBonus = this.getStack('read_no_reply') * 0.14;
+    p.stateTimer = 0.24;
+    p.invulnTimer = 0.28 + invulnBonus;
+    const dirX = Math.abs(mx) > 0.15 ? Math.sign(mx) : p.facing;
+    const dirY = Math.abs(my) > 0.15 ? Math.sign(my) * 0.6 : 0;
+    p.vx = dirX * 600;
+    p.vy = dirY * 260;
+    sfx.playSwing(false);
+
+    let perfect = false;
+    for (const e of this.enemies) {
+      if (
+        e.state !== 'dead' &&
+        Math.hypot(e.gx - p.gx, e.gy - p.gy) < 165 &&
+        (e.state === 'attack' || e.state === 'boss_windup' || e.state === 'boss_charge')
+      ) {
+        perfect = true;
+        break;
+      }
+    }
+    if (!perfect) {
+      for (const proj of this.projectiles) {
+        if (Math.hypot(proj.gx - p.gx, proj.gy - p.gy) < 110) {
+          perfect = true;
+          break;
+        }
+      }
+    }
+
+    if (perfect) {
+      this.bulletTimeTimer = 0.55;
+      this.dodgeBuffTimer = 3.5;
+      const rageBonus = 14 + this.getStack('read_no_reply') * 12;
+      this.addRage(rageBonus);
+      this.spawnFloatingText(p.gx, p.gy - 235, '已读不回 · 极限闪避!', '#24d2ff');
+    }
+
+    const ghost = this.add.circle(p.gx, p.gy - 110, 48, 0x24d2ff, 0.4).setDepth(p.gy - 1);
+    this.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      scaleX: 1.4,
+      duration: 240,
+      onComplete: () => ghost.destroy()
+    });
+  }
+
+  private handlePlayerLight(): void {
+    const p = this.player;
+    if (p.grabbedTarget) {
+      const target = p.grabbedTarget;
+      this.applyDamageToEnemy(target, 14 * this.getPlayerDamageMultiplier(), false, 0, 0);
+      sfx.playHit(false, this.combo, false);
+      return;
+    }
+
+    this.autoAlignY();
+
+    if (p.carriedPropKind === 'chair') {
+      this.swingFoldingChair();
+      return;
+    }
+
+    const downedNearby = this.enemies.find(
+      (e) => e.state === 'downed' && Math.abs(e.gx - p.gx) < 85 && Math.abs(e.gy - p.gy) < 40
+    );
+    if (downedNearby) {
+      p.state = 'attack';
+      p.activeStrikeKind = 'stomp';
+      p.activeStrikeHeavy = false;
+      p.stateTimer = 0.2 / this.getAttackSpeedMultiplier();
+      p.vx = p.facing * 70;
+      p.vy = 0;
+      p.attackHitIds.clear();
+      sfx.playSwing(false);
+      return;
+    }
+
+    p.comboStep = p.comboWindowTimer > 0 ? (p.comboStep % 4) + 1 : 1;
+    p.comboWindowTimer = 0.65;
+    p.state = 'attack';
+    p.activeStrikeKind = 'light';
+    p.activeStrikeHeavy = p.comboStep === 4;
+    p.stateTimer = (p.comboStep === 4 ? 0.26 : 0.17) / this.getAttackSpeedMultiplier();
+    p.vx = p.facing * (p.comboStep === 4 ? 210 : 105);
+    p.vy = 0;
+    p.attackHitIds.clear();
+
+    if (p.comboStep === 4) {
+      p.visual.smearFist.setVisible(true);
+    }
+    if (p.visual.weapon) {
+      p.visual.weapon.setRotation(p.comboStep % 2 === 0 ? 0.9 : -0.75).setScale(1.18);
+    }
+
+    sfx.playSwing(p.comboStep === 4);
+  }
+
+  private swingFoldingChair(): void {
+    const p = this.player;
+    p.state = 'attack';
+    p.activeStrikeKind = 'chair';
+    p.activeStrikeHeavy = false;
+    p.stateTimer = 0.25 / this.getAttackSpeedMultiplier();
+    p.vx = p.facing * 200;
+    p.vy = 0;
+    p.attackHitIds.clear();
+    p.chairUses--;
+    sfx.playSwing(true);
+    if (p.chairUses <= 0) {
+      p.carriedPropKind = null;
+      this.spawnFloatingText(p.gx, p.gy - 235, '好折凳打折了！！', '#ffdf6b');
+    } else {
+      this.spawnFloatingText(p.gx, p.gy - 230, `好折凳！(${p.chairUses})`, '#ffcc33');
+    }
+  }
+
+  private handlePlayerHeavy(): void {
+    const p = this.player;
+
+    if (p.carriedPropKind === 'chair') {
+      this.swingFoldingChair();
+      return;
+    }
+
+    if (p.carriedPropKind === 'waterjug') {
+      p.carriedPropKind = null;
+      const jug = this.props.find((pr) => pr.id === 'carried_jug');
+      if (jug) {
+        jug.id = `thrown_jug_${this.nextId++}`;
+        jug.gx = p.gx + p.facing * 45;
+        jug.gy = p.gy;
+        jug.gz = 110;
+        jug.vx = p.facing * 760;
+        jug.vz = 150;
+        jug.thrown = true;
+        jug.hitIds.clear();
+      }
+      p.state = 'attack';
+      p.activeStrikeKind = 'heavy';
+      p.activeStrikeHeavy = true;
+      p.stateTimer = 0.22;
+      p.attackHitIds.add('skip');
+      sfx.playSwing(true);
+      return;
+    }
+
+    if (p.grabbedTarget) {
+      const target = p.grabbedTarget;
+      p.grabbedTarget = null;
+      target.state = 'thrown';
+      target.gx = p.gx + p.facing * 52;
+      target.gy = p.gy;
+      target.gz = 85;
+      target.vx = p.facing * 780;
+      target.vy = 0;
+      target.vz = 280;
+      target.attackHitIds.clear();
+      p.state = 'attack';
+      p.stateTimer = 0.22;
+      p.attackHitIds.add('skip');
+      sfx.playSwing(true);
+      this.spawnFloatingText(target.gx, target.gy - 210, '走你！背锅去吧！', '#ffcc33');
+      return;
+    }
+
+    const nearChair = this.props.find(
+      (pr) => pr.kind === 'chair' && !pr.thrown && Math.abs(pr.gx - p.gx) < 88 && Math.abs(pr.gy - p.gy) < 46
+    );
+    if (nearChair) {
+      nearChair.sprite.destroy();
+      nearChair.shadow.destroy();
+      this.props = this.props.filter((pr) => pr !== nearChair);
+      p.carriedPropKind = 'chair';
+      p.chairUses = 5;
+      sfx.playPickup();
+      this.spawnFloatingText(p.gx, p.gy - 235, '七大武器之首·好折凳！按 J 横扫', '#ffcc33');
+      return;
+    }
+
+    const nearJug = this.props.find(
+      (pr) => pr.kind === 'waterjug' && !pr.thrown && Math.abs(pr.gx - p.gx) < 82 && Math.abs(pr.gy - p.gy) < 42
+    );
+    if (nearJug) {
+      p.carriedPropKind = 'waterjug';
+      nearJug.id = 'carried_jug';
+      sfx.playPickup();
+      this.spawnFloatingText(p.gx, p.gy - 230, '抄起饮水机水桶！再按重击砸出去', '#24d2ff');
+      return;
+    }
+
+    const grabCandidate = this.findGrabCandidate();
+    if (grabCandidate && this.profile.id === 'xiaowang') {
+      p.grabbedTarget = grabCandidate;
+      p.state = 'grabbing';
+      grabCandidate.state = 'grabbed';
+      grabCandidate.vx = 0;
+      grabCandidate.vy = 0;
+      grabCandidate.vz = 0;
+      sfx.playPickup();
+      this.spawnFloatingText(p.gx, p.gy - 230, '抓到了！再按重击当保龄球扔！', '#ffcc33');
+      return;
+    }
+
+    this.autoAlignY();
+    p.state = 'attack';
+    if (this.profile.id === 'laozhang') {
+      p.activeStrikeKind = 'ctrlz';
+    } else if (this.profile.id === 'amei') {
+      p.activeStrikeKind = 'beauty';
+    } else {
+      p.activeStrikeKind = 'heavy';
+    }
+    p.activeStrikeHeavy = true;
+    p.stateTimer = 0.3 / this.getAttackSpeedMultiplier();
+    p.vx = p.facing * 240;
+    p.vy = 0;
+    p.attackHitIds.clear();
+
+    p.visual.smearFist.setVisible(true);
+    if (p.visual.weapon) {
+      p.visual.weapon.setRotation(1.1).setScale(1.42);
+    }
+
+    if (this.profile.id === 'laozhang') {
+      this.triggerCtrlZPull();
+    } else if (this.profile.id === 'xiaoge') {
+      this.triggerBoomerangBox();
+    } else if (this.profile.id === 'amei') {
+      this.triggerPrettyFist();
+    }
+    sfx.playSwing(true);
+  }
+
+  private findGrabCandidate(): Fighter | null {
+    const p = this.player;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.state === 'grabbed') continue;
+      if (e.weight >= 10 && e.state !== 'boss_dizzy') continue;
+      const distX = Math.abs(e.gx - p.gx);
+      const distY = Math.abs(e.gy - p.gy);
+      const vulnerable =
+        e.state === 'hurt' || e.state === 'boss_dizzy' || e.kind === 'intern' || e.kind === 'coffee_rush';
+      if (distX < 100 && distY < 38 && vulnerable) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  private triggerCtrlZPull(): void {
+    const p = this.player;
+    sfx.playCtrlZ();
+    const ring = this.add.circle(p.gx + p.facing * 200, p.gy - 70, 190, 0x24d2ff, 0.2).setDepth(p.gy + 2);
+    ring.setStrokeStyle(4, 0x24d2ff, 0.9);
+    this.tweens.add({
+      targets: ring,
+      scaleX: 0.25,
+      scaleY: 0.25,
+      alpha: 0,
+      duration: 240,
+      onComplete: () => ring.destroy()
+    });
+    this.spawnFloatingText(p.gx, p.gy - 235, 'Ctrl + Z 撤回！', '#24d2ff');
+
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.weight >= 10) continue;
+      const dx = (e.gx - p.gx) * p.facing;
+      const dy = Math.abs(e.gy - p.gy);
+      if (dx > 75 && dx < 460 && dy < 100) {
+        e.gx = Phaser.Math.Linear(e.gx, p.gx + p.facing * 95, 0.72);
+        e.gy = Phaser.Math.Linear(e.gy, p.gy, 0.6);
+        e.state = 'juggle';
+        e.vz = 360;
+        e.vx = -p.facing * 120;
+      }
+    }
+  }
+
+  private triggerBoomerangBox(): void {
+    const p = this.player;
+    const shadow = this.add.image(p.gx, p.gy, 'tex_shadow').setScale(0.6).setDepth(p.gy - 2);
+    const sprite = this.add
+      .image(p.gx + p.facing * 45, p.gy - 110, 'prop_delivery_box')
+      .setScale(0.75)
+      .setDepth(p.gy);
+    this.boomerangs.push({
+      sprite,
+      shadow,
+      gx: p.gx + p.facing * 45,
+      gy: p.gy,
+      vx: p.facing * 680,
+      returning: false,
+      timer: 0,
+      hitOutIds: new Set(),
+      hitBackIds: new Set()
+    });
+    this.spawnFloatingText(p.gx, p.gy - 235, '外卖保温箱回旋镖！', '#ffcc33');
+  }
+
+  private triggerPrettyFist(): void {
+    const p = this.player;
+    this.spawnFloatingText(p.gx, p.gy - 245, '💖 还我漂漂拳！', '#ff7ae2');
+    const zoneX = Phaser.Math.Clamp(p.gx + p.facing * 120, this.arenaMinX + 60, this.arenaMaxX - 60);
+    const circle = this.add.ellipse(zoneX, p.gy, 220, 96, 0x3b2316, 0.45).setDepth(p.gy - 4);
+    circle.setStrokeStyle(3, 0xff7ae2, 0.8);
+    this.slowZones.push({ gx: zoneX, gy: p.gy, radius: 110, life: 5.5, circle });
+  }
+
+  private checkPlayerActiveAttackHits(): void {
+    const p = this.player;
+    if (p.attackHitIds.has('skip')) return;
+
+    const rangeX =
+      p.activeStrikeKind === 'stomp'
+        ? 95
+        : p.activeStrikeKind === 'chair'
+          ? 165
+          : p.activeStrikeKind === 'whirlwind'
+            ? 145
+            : this.profile.attackRange + 45 + (p.activeStrikeHeavy ? 32 : 0);
+    const rangeY = p.activeStrikeKind === 'stomp' || p.activeStrikeKind === 'chair' ? 52 : 38;
+
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.state === 'grabbed' || p.attackHitIds.has(e.id)) continue;
+      const dx = (e.gx - p.gx) * p.facing;
+      const dy = Math.abs(e.gy - p.gy);
+      const minDx = p.activeStrikeKind === 'whirlwind' ? -130 : p.activeStrikeKind === 'stomp' ? -60 : -35;
+
+      if (dx >= minDx && dx <= rangeX && dy <= rangeY) {
+        p.attackHitIds.add(e.id);
+
+        let dmg = this.profile.attackPower * this.getPlayerDamageMultiplier();
+        if (p.activeStrikeKind === 'stomp') dmg *= 0.9;
+        else if (p.activeStrikeKind === 'chair') dmg *= 1.85;
+        else if (p.activeStrikeKind === 'whirlwind') dmg *= 1.9;
+        else if (p.activeStrikeKind === 'beauty') dmg *= 1.6;
+        else if (p.activeStrikeHeavy) dmg *= 1.75;
+        else if (p.comboStep === 3) dmg *= 1.25;
+
+        if (e.gz > 10) dmg *= 1 + this.getStack('air_juggle') * 0.35;
+        if (e.state === 'boss_dizzy') dmg *= 1.5;
+
+        const isLaunch =
+          p.activeStrikeHeavy ||
+          p.comboStep === 4 ||
+          p.activeStrikeKind === 'stomp' ||
+          p.activeStrikeKind === 'chair' ||
+          p.activeStrikeKind === 'whirlwind';
+        const kbX = p.facing * (p.activeStrikeKind === 'chair' ? 420 : p.activeStrikeHeavy ? 350 : p.comboStep === 4 ? 220 : 60);
+        const kbZ = p.activeStrikeKind === 'chair' ? 620 : p.activeStrikeHeavy ? 560 : p.comboStep === 4 ? 390 : p.activeStrikeKind === 'stomp' ? 300 : 0;
+
+        this.applyDamageToEnemy(e, dmg, isLaunch, kbX, kbZ);
+        if (p.activeStrikeKind === 'beauty') {
+          this.spawnFloatingText(e.gx, e.gy - 250, '✨ 美颜暴击!', '#ff8cf0');
+        }
+
+        if (this.getStack('heavy_shockwave') > 0 && isLaunch) {
+          this.spawnShockwave(e.gx, e.gy, 130 + this.getStack('heavy_shockwave') * 40, dmg * 0.45, 0xffaa22);
+        }
+        if (this.rageTimer > 0 && this.profile.id === 'laozhang' && isLaunch) {
+          this.spawnShockwave(e.gx, e.gy, 175, dmg * 0.55, 0x24d2ff);
+        }
+      }
+    }
+  }
+
+  private applyDamageToEnemy(
+    e: Fighter,
+    rawDmg: number,
+    launch: boolean,
+    kbX: number,
+    kbZ: number
+  ): void {
+    const dmg = Math.max(1, Math.round(rawDmg));
+    e.hp -= dmg;
+    e.hitFlashTimer = 0.085;
+
+    this.combo++;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboDecayTimer = 3.2;
+    this.score += dmg * (1 + Math.floor(this.combo / 5));
+
+    const rageGain = (launch ? 9 : 5) * (1 + this.getStack('high_pressure') * 0.4);
+    if (this.rageTimer <= 0) {
+      this.addRage(rageGain);
+    }
+
+    const isKeyboard = this.profile.weaponType === 'keyboard';
+    sfx.playHit(launch, this.combo, isKeyboard);
+
+    this.spawnImpactEffect(e.gx, e.gy - e.gz - 115 * e.scaleFactor, launch);
+    this.spawnFloatingText(e.gx, e.gy - e.gz - 220 * e.scaleFactor, `-${dmg}`, launch ? '#ffdf3b' : '#ffffff');
+
+    if (isKeyboard || this.getStack('keyboard_fury') > 0) {
+      this.spawnKeycapParticles(e.gx, e.gy, launch ? 5 : 2);
+    }
+
+    if (launch || this.combo >= 8) {
+      this.hitStopTimer = launch ? 0.048 : 0.024;
+      this.cameras.main.shake(launch ? 130 : 65, launch ? 0.0085 : 0.004);
+    }
+
+    if (Math.random() < (launch ? 0.42 : 0.18)) {
+      const line = HURT_BANTERS[Math.floor(Math.random() * HURT_BANTERS.length)];
+      this.showBanter(e, line, '#ffffff');
+    }
+
+    if (e.hp <= 0) {
+      e.hp = 0;
+      e.state = 'juggle';
+      e.vx = kbX === 0 ? this.player.facing * 240 : kbX * 1.15;
+      e.vz = Math.max(440, kbZ);
+      this.kills++;
+      this.score += e.kind.startsWith('boss') ? 1500 : 120;
+      if (e.kind.startsWith('boss')) {
+        this.bulletTimeTimer = 0.45;
+      }
+      return;
+    }
+
+    const breaksArmor = !e.superArmor || launch || e.state === 'boss_dizzy';
+    if (!breaksArmor) {
+      e.vx = kbX * 0.2;
+      return;
+    }
+
+    if (e.state === 'boss_windup' || e.state === 'boss_charge') {
+      return;
+    }
+
+    const juggleBonus = e.gz > 10 ? 1 + this.getStack('air_juggle') * 0.18 : 1;
+    if (kbZ > 0 && e.weight < 10) {
+      e.state = 'juggle';
+      e.vx = kbX;
+      e.vz = kbZ * juggleBonus;
+    } else if (e.state !== 'boss_dizzy') {
+      e.state = 'hurt';
+      e.stateTimer = 0.36;
+      e.vx = kbX * 0.6;
+    }
+  }
+
+  private triggerRageBurst(): void {
+    const p = this.player;
+    this.rageTimer = this.getRageDuration();
+    sfx.playRageBurst();
+    this.cameras.main.flash(220, 255, 110, 40);
+    this.cameras.main.shake(340, 0.015);
+
+    const line = PLAYER_RAGE_LINES[Math.floor(Math.random() * PLAYER_RAGE_LINES.length)];
+    this.showBanter(p, line, '#ffcc33', true);
+
+    if (this.profile.id === 'xiaowang') {
+      // 从天而降的黄金如来神掌！
+      const dropX = p.gx + p.facing * 160;
+      const dropY = p.gy;
+      const palm = this.add.image(dropX, dropY - 560, 'fx_buddha_palm').setScale(1.75).setDepth(2300);
+      this.spawnFloatingText(dropX, dropY - 310, '🙏 如来神掌 · 拍桌消灾！', '#ffdf3b');
+      this.tweens.add({
+        targets: palm,
+        y: dropY - 75,
+        scale: 1.25,
+        duration: 210,
+        ease: 'Cubic.In',
+        onComplete: () => {
+          this.cameras.main.shake(380, 0.018);
+          this.spawnShockwave(dropX, dropY, 640, 52 * this.getPlayerDamageMultiplier(), 0xffd700, true);
+          this.tweens.add({
+            targets: palm,
+            alpha: 0,
+            scale: 1.55,
+            duration: 650,
+            delay: 260,
+            onComplete: () => palm.destroy()
+          });
+        }
+      });
+    } else if (this.profile.id === 'laozhang') {
+      // 狮吼功大喇叭 + 全屏蓝屏冲击波！
+      const mega = this.add.image(p.gx + p.facing * 75, p.gy - 145, 'prop_megaphone').setScale(1.1 * p.facing, 1.1).setDepth(2300);
+      this.spawnFloatingText(p.gx, p.gy - 270, '📢 狮吼功 · 删库下班！！', '#24d2ff');
+      this.tweens.add({
+        targets: mega,
+        scaleX: 1.5 * p.facing,
+        scaleY: 1.5,
+        alpha: 0,
+        duration: 620,
+        onComplete: () => mega.destroy()
+      });
+      for (const proj of this.projectiles) {
+        proj.sprite.destroy();
+        proj.shadow.destroy();
+      }
+      this.projectiles = [];
+      this.spawnShockwave(p.gx, p.gy, 680, 48 * this.getPlayerDamageMultiplier(), 0x24d2ff, true);
+    } else if (this.profile.id === 'xiaoge') {
+      // 无敌风火轮狂飙撞飞全场！
+      p.state = 'attack';
+      p.activeStrikeKind = 'whirlwind';
+      p.activeStrikeHeavy = true;
+      p.stateTimer = 0.72;
+      p.invulnTimer = 0.85;
+      p.vx = p.facing * 720;
+      p.vy = 0;
+      p.attackHitIds.clear();
+      this.spawnFloatingText(p.gx, p.gy - 270, '🔥 无敌风火轮 · 不超时！！', '#ffcc33');
+      this.spawnShockwave(p.gx, p.gy, 420, 32 * this.getPlayerDamageMultiplier(), 0xffcc33, true);
+    } else {
+      // 毒舌阿美：全屏天降终稿.psd轰炸！
+      this.spawnFloatingText(p.gx, p.gy - 270, '💣 终稿_打死不改.psd 轰炸！！', '#e882ff');
+      for (let i = 0; i < 10; i++) {
+        const bx = Phaser.Math.Clamp(this.camX + 90 + (i * 115) + (Math.random() - 0.5) * 40, this.arenaMinX + 60, this.arenaMaxX - 60);
+        const by = FLOOR_MIN_Y + 35 + Math.random() * 140;
+        const gz = 340 + i * 55;
+        const shadow = this.add.image(bx, by, 'tex_shadow').setScale(0.55).setDepth(by - 2);
+        const sprite = this.add.image(bx, by - gz, 'proj_psd').setScale(1.1).setDepth(2300);
+        this.psdBombs.push({ sprite, shadow, gx: bx, gy: by, gz, vz: -120, exploded: false });
+      }
+      this.spawnShockwave(p.gx, p.gy, 420, 26 * this.getPlayerDamageMultiplier(), 0xc850ff, true);
+    }
+  }
+
+  private spawnShockwave(
+    gx: number,
+    gy: number,
+    radius: number,
+    dmg: number,
+    color: number,
+    launchAll = false
+  ): void {
+    const ring = this.add.ellipse(gx, gy - 18, radius * 2, radius * 0.85, color, 0.25).setDepth(gy - 1);
+    ring.setStrokeStyle(5, color, 0.95);
+    this.tweens.add({
+      targets: ring,
+      scaleX: 1.25,
+      scaleY: 1.25,
+      alpha: 0,
+      duration: 280,
+      onComplete: () => ring.destroy()
+    });
+
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.state === 'grabbed') continue;
+      if (Math.hypot(e.gx - gx, (e.gy - gy) * 1.6) <= radius) {
+        const dir = e.gx >= gx ? 1 : -1;
+        this.applyDamageToEnemy(e, dmg, true, dir * 240, launchAll ? 560 : 350);
+      }
+    }
+  }
+
+  private updateEnemies(dt: number): void {
+    const p = this.player;
+    this.bossWarningGraphics.clear();
+
+    // Strong pairwise separation force so enemies & HP bars never stack together!
+    for (let i = 0; i < this.enemies.length; i++) {
+      const a = this.enemies[i];
+      if (a.state === 'dead' || a.state === 'grabbed' || a.state === 'thrown') continue;
+      for (let j = i + 1; j < this.enemies.length; j++) {
+        const b = this.enemies[j];
+        if (b.state === 'dead' || b.state === 'grabbed' || b.state === 'thrown') continue;
+        const dx = b.gx - a.gx;
+        const dy = b.gy - a.gy;
+        if (Math.abs(dx) < 104 && Math.abs(dy) < 42) {
+          const pushX = (dx >= 0 ? 1 : -1) * 210 * dt;
+          const pushY = (dy >= 0 ? 1 : -1) * 115 * dt;
+          if (a.weight < 10) {
+            a.gx -= pushX;
+            a.gy -= pushY;
+          }
+          if (b.weight < 10) {
+            b.gx += pushX;
+            b.gy += pushY;
+          }
+        }
+      }
+    }
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      e.animTime += dt;
+      if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
+
+      if (e.state === 'grabbed') {
+        syncFighterVisual(e, false);
+        continue;
+      }
+
+      if (e.state === 'dead') {
+        e.stateTimer -= dt;
+        e.visual.root.setAlpha(Math.max(0, e.stateTimer / 0.6));
+        e.visual.shadow.setAlpha(Math.max(0, e.stateTimer / 0.6));
+        if (e.stateTimer <= 0) {
+          e.visual.root.destroy();
+          e.visual.shadow.destroy();
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      if (e.state === 'juggle' || e.state === 'thrown' || e.gz > 0) {
+        e.gx += e.vx * dt;
+        e.gy += e.vy * dt;
+        e.gz += e.vz * dt;
+        e.vz -= GRAVITY * dt;
+
+        if (e.state === 'thrown') {
+          for (const other of this.enemies) {
+            if (other === e || other.state === 'dead' || other.state === 'grabbed' || e.attackHitIds.has(other.id)) {
+              continue;
+            }
+            if (Math.abs(other.gx - e.gx) < 75 && Math.abs(other.gy - e.gy) < 42) {
+              e.attackHitIds.add(other.id);
+              const bowlMult = 1 + this.getStack('bowling_master') * 0.8;
+              this.applyDamageToEnemy(other, 26 * bowlMult, true, Math.sign(e.vx) * 280, 440);
+              if (this.getStack('bowling_master') > 0) {
+                this.spawnShockwave(other.gx, other.gy, 145, 18 * bowlMult, 0xff5a1f);
+              }
+            }
+          }
+        }
+
+        if (e.gz <= 0) {
+          e.gz = 0;
+          if (e.hp <= 0) {
+            e.vz = 0;
+            e.vx = 0;
+            e.state = 'dead';
+            e.stateTimer = 0.6;
+            if (Math.random() < 0.22 && !e.kind.startsWith('boss')) {
+              this.spawnProp('coffee', e.gx, e.gy);
+            }
+          } else if (Math.abs(e.vz) > 380) {
+            e.vz = Math.abs(e.vz) * 0.36;
+            e.vx *= 0.45;
+          } else {
+            e.vz = 0;
+            e.vx = 0;
+            e.state = 'downed';
+            e.stateTimer = 0.9;
+          }
+        }
+      } else if (e.state === 'downed') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) e.state = 'idle';
+      } else if (e.state === 'hurt') {
+        e.stateTimer -= dt;
+        e.gx += e.vx * dt;
+        e.vx *= Math.pow(0.03, dt);
+        if (e.stateTimer <= 0) e.state = 'idle';
+      } else if (e.state === 'boss_dizzy') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) {
+          e.state = 'idle';
+          e.aiCooldown = 1.0;
+        }
+      } else if (e.state === 'boss_windup') {
+        e.stateTimer -= dt;
+        const laneW = 580;
+        const startX = e.bossChargeDirX > 0 ? e.gx : e.gx - laneW;
+        this.bossWarningGraphics.fillStyle(0xff2b4e, 0.28);
+        this.bossWarningGraphics.fillRect(startX, e.gy - 30, laneW, 60);
+        this.bossWarningGraphics.lineStyle(3, 0xff2b4e, 0.85);
+        this.bossWarningGraphics.strokeRect(startX, e.gy - 30, laneW, 60);
+
+        if (e.stateTimer <= 0) {
+          e.state = 'boss_charge';
+          e.stateTimer = 0.65;
+          e.vx = e.bossChargeDirX * 720;
+          e.attackHitIds.clear();
+          sfx.playSwing(true);
+        }
+      } else if (e.state === 'boss_charge') {
+        e.stateTimer -= dt;
+        e.gx += e.vx * dt;
+        e.walkPhase += dt * 18;
+        if (!e.attackHitIds.has('player') && Math.abs(e.gx - p.gx) < 88 && Math.abs(e.gy - p.gy) < 40) {
+          e.attackHitIds.add('player');
+          this.damagePlayer(24, Math.sign(e.vx) * 280);
+        }
+        const hitWall = e.gx <= this.arenaMinX + 55 || e.gx >= this.arenaMaxX - 55;
+        if (hitWall || e.stateTimer <= 0) {
+          if (hitWall) {
+            this.cameras.main.shake(180, 0.01);
+            e.state = 'boss_dizzy';
+            e.stateTimer = 2.2;
+            e.vx = 0;
+            this.showBanter(e, '哎哟！撞墙眩晕了！趁现在抓他！', '#24d2ff', true);
+          } else {
+            e.state = 'idle';
+            e.vx = 0;
+            e.aiCooldown = 1.2;
+          }
+        }
+      } else if (e.state === 'attack') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0.14 && !e.attackHitIds.has('player')) {
+          e.attackHitIds.add('player');
+          const reach = e.kind.startsWith('boss') ? 130 : 95;
+          if (Math.abs(e.gx - p.gx) < reach && Math.abs(e.gy - p.gy) < 34 && p.gz < 50) {
+            const dmg = e.kind.startsWith('boss') ? 18 : e.kind === 'blame_elite' ? 14 : 9;
+            this.damagePlayer(dmg, (p.gx >= e.gx ? 1 : -1) * 140);
+          }
+        }
+        if (e.stateTimer <= 0) {
+          e.state = 'idle';
+          e.aiCooldown = 0.8 + Math.random() * 0.7;
+        }
+      } else {
+        this.runEnemyAI(e, i, dt);
+      }
+
+      e.gx = Phaser.Math.Clamp(e.gx, this.arenaMinX + 46, this.arenaMaxX - 46);
+      e.gy = Phaser.Math.Clamp(e.gy, FLOOR_MIN_Y + 12, FLOOR_MAX_Y - 12);
+      const { stepped } = syncFighterVisual(e, false);
+      if (stepped && (e.state === 'move' || e.state === 'boss_charge')) {
+        this.spawnWalkDust(e.gx, e.gy, e.facing);
+      }
+    }
+  }
+
+  private runEnemyAI(e: Fighter, slotIndex: number, dt: number): void {
+    const p = this.player;
+    e.aiCooldown -= dt;
+
+    // Give each enemy an individualized wide flank slot around the player so they encircle cleanly!
+    const flankSide = slotIndex % 2 === 0 ? 1 : -1;
+    const targetOffsetX = e.kind.startsWith('boss') ? flankSide * 105 : flankSide * (88 + (slotIndex % 3) * 26);
+    const targetOffsetY = ((slotIndex % 4) - 1.5) * 32;
+
+    const targetX = p.gx + targetOffsetX;
+    const targetY = Phaser.Math.Clamp(p.gy + targetOffsetY, FLOOR_MIN_Y + 14, FLOOR_MAX_Y - 14);
+
+    const dxToPlayer = p.gx - e.gx;
+    const dx = targetX - e.gx;
+    const dy = targetY - e.gy;
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+    e.facing = dxToPlayer >= 0 ? 1 : -1;
+
+    if (e.kind === 'ppt_slinger') {
+      const dist = Math.abs(dxToPlayer);
+      if (dist < 220 || dist > 460 || Math.abs(p.gy - e.gy) > 30) {
+        e.state = 'move';
+        const moveDirX = dist < 220 ? -e.facing : e.facing;
+        const speed = 135;
+        e.vx = (dist > 300 && dist < 390 ? 0 : moveDirX) * speed;
+        e.vy = Math.sign(p.gy - e.gy) * (Math.abs(p.gy - e.gy) > 14 ? 95 : 0);
+        e.gx += e.vx * dt;
+        e.gy += e.vy * dt;
+        e.walkPhase += dt * 10;
+      } else {
+        e.state = 'idle';
+        e.vx = 0;
+        e.vy = 0;
+      }
+      if (e.aiCooldown <= 0 && Math.abs(p.gy - e.gy) < 45) {
+        this.spawnPaperProjectile(e.gx + e.facing * 45, e.gy, e.facing * 370, 10, false);
+        this.showBanter(e, '404报错！快改！', '#ffffff');
+        e.aiCooldown = 2.1 + Math.random() * 0.8;
+      }
+      return;
+    }
+
+    if (e.kind.startsWith('boss') && e.aiCooldown <= 0) {
+      const roll = Math.random();
+      if (roll < 0.42 && Math.abs(dxToPlayer) > 130) {
+        e.state = 'boss_windup';
+        e.stateTimer = 0.85;
+        e.bossChargeDirX = e.facing;
+        e.gy = Phaser.Math.Linear(e.gy, p.gy, 0.5);
+        this.showBanter(
+          e,
+          e.kind === 'boss_hr' ? '全勤扣除冲锋！！' : '看我的霸总漂移！！',
+          '#ffdf6b',
+          true
+        );
+        return;
+      } else if (roll < 0.72) {
+        if (e.kind === 'boss_hr') {
+          this.spawnPaperProjectile(e.gx + e.facing * 50, e.gy, e.facing * 430, 12, true);
+          this.showBanter(e, '给你发张迟到扣款单！', '#ffdf6b', true);
+        } else {
+          this.spawnPieTrap(p.gx, p.gy);
+          this.spawnPieTrap(p.gx + (Math.random() - 0.5) * 190, p.gy + (Math.random() - 0.5) * 80);
+          this.showBanter(e, '年底双薪大饼接好了！', '#ffdf6b', true);
+        }
+        e.aiCooldown = 1.6;
+        return;
+      } else if (e.hp < e.maxHp * 0.65 && this.enemies.length < 6) {
+        this.spawnEnemy('intern', this.arenaMinX + 70, p.gy);
+        this.spawnEnemy('intern', this.arenaMaxX - 70, p.gy);
+        this.showBanter(e, '实习生呢？快出来加班挡一下！', '#ffdf6b', true);
+        e.aiCooldown = 2.6;
+        return;
+      }
+    }
+
+    if (absDx > 24 || absDy > 18) {
+      e.state = 'move';
+      const baseSpd = e.kind === 'coffee_rush' ? 190 : e.kind.startsWith('boss') ? 140 : 125;
+      const inSlow = this.slowZones.some((z) => Math.hypot(e.gx - z.gx, (e.gy - z.gy) * 1.6) <= z.radius);
+      const spd = inSlow ? baseSpd * 0.45 : baseSpd;
+      e.vx = Math.sign(dx) * (absDx > 16 ? spd : 0);
+      e.vy = Math.sign(dy) * (absDy > 12 ? spd * 0.72 : 0);
+      e.gx += e.vx * dt;
+      e.gy += e.vy * dt;
+      e.walkPhase += dt * (e.kind === 'coffee_rush' ? 14 : 10);
+    } else {
+      e.state = 'idle';
+      e.vx = 0;
+      e.vy = 0;
+      if (e.aiCooldown <= 0 && Math.abs(dxToPlayer) < 115 && Math.abs(p.gy - e.gy) < 34) {
+        e.state = 'attack';
+        e.stateTimer = 0.34;
+        e.attackHitIds.clear();
+        if (Math.random() < 0.3) {
+          this.showBanter(e, ATTACK_BANTERS[Math.floor(Math.random() * ATTACK_BANTERS.length)], '#ffe399');
+        }
+      }
+    }
+  }
+
+  private damagePlayer(rawDmg: number, kbX: number): void {
+    const p = this.player;
+    if (p.invulnTimer > 0 || p.state === 'dead') return;
+
+    const dmg = Math.round(rawDmg);
+    p.hp = Math.max(0, p.hp - dmg);
+    p.hitFlashTimer = 0.12;
+    p.invulnTimer = 0.45;
+    p.state = 'hurt';
+    p.stateTimer = 0.2;
+    p.vx = kbX;
+    p.visual.smearFist.setVisible(false);
+
+    if (p.grabbedTarget) {
+      p.grabbedTarget.state = 'juggle';
+      p.grabbedTarget.vz = 150;
+      p.grabbedTarget = null;
+    }
+
+    if (this.rageTimer <= 0) {
+      this.addRage(12 * (1 + this.getStack('high_pressure') * 0.4));
+    }
+
+    sfx.playHit(false, 1, false);
+    this.cameras.main.shake(110, 0.007);
+    this.spawnFloatingText(p.gx, p.gy - 220, `-${dmg}`, '#ff4055');
+
+    if (p.hp <= 0) {
+      p.state = 'dead';
+      this.finishRun(false);
+    }
+  }
+
+  private addRage(amount: number): void {
+    const prev = this.rageValue;
+    this.rageValue = Math.min(100, this.rageValue + amount);
+    if (prev < 100 && this.rageValue >= 100) {
+      this.callbacks.onToast('血压 100% 满格！按 Space（或点破防大招）全屏暴走！');
+    }
+  }
+
+  private spawnPaperProjectile(gx: number, gy: number, vx: number, damage: number, slowsPlayer: boolean): void {
+    const shadow = this.add.image(gx, gy, 'tex_shadow').setScale(0.4).setDepth(gy - 2);
+    const sprite = this.add.image(gx, gy - 110, 'proj_paper').setDepth(gy);
+    this.projectiles.push({ gx, gy, gz: 110, vx, damage, slowsPlayer, life: 2.8, shadow, sprite });
+  }
+
+  private updateProjectiles(dt: number): void {
+    const p = this.player;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.life -= dt;
+      pr.gx += pr.vx * dt;
+      pr.sprite.setPosition(pr.gx, pr.gy - pr.gz).setRotation(pr.sprite.rotation + dt * 9);
+      pr.shadow.setPosition(pr.gx, pr.gy);
+
+      if (Math.abs(pr.gx - p.gx) < 48 && Math.abs(pr.gy - p.gy) < 30 && p.invulnTimer <= 0) {
+        this.damagePlayer(pr.damage, Math.sign(pr.vx) * 110);
+        if (pr.slowsPlayer) {
+          this.slowTimer = 2.0;
+          this.spawnFloatingText(p.gx, p.gy - 240, '被扣款单减速!', '#ff8888');
+        }
+        pr.life = 0;
+      }
+
+      if (pr.life <= 0 || pr.gx < this.arenaMinX || pr.gx > this.arenaMaxX) {
+        pr.sprite.destroy();
+        pr.shadow.destroy();
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnPieTrap(gx: number, gy: number): void {
+    const clampedX = Phaser.Math.Clamp(gx, this.arenaMinX + 75, this.arenaMaxX - 75);
+    const clampedY = Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 30, FLOOR_MAX_Y - 30);
+    const radius = 84;
+    const outer = this.add.circle(clampedX, clampedY, radius, 0xffcc33, 0.24).setDepth(clampedY - 5);
+    outer.setStrokeStyle(3, 0xff8800, 0.9);
+    const inner = this.add.circle(clampedX, clampedY, 8, 0xff4518, 0.42).setDepth(clampedY - 4);
+    const label = this.add
+      .text(clampedX, clampedY - 4, '画大饼!', {
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color: '#ffdf6b',
+        stroke: '#111',
+        strokeThickness: 4
+      })
+      .setOrigin(0.5)
+      .setDepth(clampedY - 3);
+    this.pieTraps.push({
+      gx: clampedX,
+      gy: clampedY,
+      timer: 0,
+      duration: 1.25,
+      radius,
+      damage: 20,
+      outer,
+      inner,
+      label
+    });
+  }
+
+  private updatePieTraps(dt: number): void {
+    const p = this.player;
+    for (let i = this.pieTraps.length - 1; i >= 0; i--) {
+      const trap = this.pieTraps[i];
+      trap.timer += dt;
+      const t = Math.min(1, trap.timer / trap.duration);
+      trap.inner.setRadius(8 + (trap.radius - 8) * t);
+
+      if (trap.timer >= trap.duration) {
+        sfx.playHit(true, 3, false);
+        this.cameras.main.shake(120, 0.008);
+        this.spawnImpactEffect(trap.gx, trap.gy - 30, true);
+
+        if (Math.hypot(p.gx - trap.gx, (p.gy - trap.gy) * 1.4) <= trap.radius) {
+          this.damagePlayer(trap.damage, p.gx >= trap.gx ? 180 : -180);
+        }
+
+        trap.outer.destroy();
+        trap.inner.destroy();
+        trap.label.destroy();
+        this.pieTraps.splice(i, 1);
+      }
+    }
+  }
+
+  private updateProps(dt: number): void {
+    const p = this.player;
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const pr = this.props[i];
+      if (pr.id === 'carried_jug') {
+        pr.gx = p.gx;
+        pr.gy = p.gy + 2;
+        pr.gz = 210;
+        pr.sprite.setPosition(pr.gx, pr.gy - pr.gz);
+        pr.shadow.setVisible(false);
+        continue;
+      }
+
+      if (pr.thrown) {
+        pr.shadow.setVisible(true);
+        pr.gx += pr.vx * dt;
+        pr.gz += pr.vz * dt;
+        pr.vz -= GRAVITY * dt;
+        pr.sprite.setRotation(pr.sprite.rotation + dt * 12);
+
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || e.state === 'grabbed' || pr.hitIds.has(e.id)) continue;
+          if (Math.abs(e.gx - pr.gx) < 75 && Math.abs(e.gy - pr.gy) < 42) {
+            pr.hitIds.add(e.id);
+            const mult = 1 + this.getStack('bowling_master') * 0.8;
+            this.applyDamageToEnemy(e, 34 * mult, true, Math.sign(pr.vx) * 320, 460);
+          }
+        }
+
+        if (pr.gz <= 0) {
+          this.spawnImpactEffect(pr.gx, pr.gy - 28, true);
+          this.spawnShockwave(pr.gx, pr.gy, 150, 22, 0x24d2ff);
+          pr.sprite.destroy();
+          pr.shadow.destroy();
+          this.props.splice(i, 1);
+          continue;
+        }
+      } else if (pr.kind === 'coffee') {
+        if (Math.abs(pr.gx - p.gx) < 62 && Math.abs(pr.gy - p.gy) < 38) {
+          this.coffeeTimer = 8.0;
+          p.hp = Math.min(p.maxHp, p.hp + 20);
+          sfx.playPickup();
+          this.spawnFloatingText(p.gx, p.gy - 225, '冰美式续命！攻速+32% 回血+20', '#24d2ff');
+          pr.sprite.destroy();
+          pr.shadow.destroy();
+          this.props.splice(i, 1);
+          continue;
+        }
+      }
+
+      pr.sprite.setPosition(pr.gx, pr.gy - 26 - pr.gz).setDepth(pr.gy);
+      pr.shadow.setPosition(pr.gx, pr.gy).setDepth(pr.gy - 2);
+    }
+  }
+
+  private updateWaveProgress(): void {
+    if (this.waveActive) {
+      const aliveCount = this.enemies.filter((e) => e.state !== 'dead').length;
+      if (aliveCount === 0) {
+        this.waveActive = false;
+
+        if (this.getStack('paid_bathroom') > 0) {
+          const heal = 35 * this.getStack('paid_bathroom');
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        }
+        if (this.getStack('iced_americano') > 0) {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+        }
+
+        if (this.startCfg.mode === 'story') {
+          this.currentWaveIdx++;
+          if (this.currentWaveIdx >= STORY_WAVES.length) {
+            this.finishRun(true);
+            return;
+          }
+          this.triggerUpgradeDraft(() => {
+            this.cameraLocked = false;
+            this.arenaMaxX = this.worldWidth;
+            this.goIndicator.setVisible(true);
+            this.callbacks.onToast('区域清理完毕！继续向右推进 ➔');
+          });
+        } else {
+          this.currentWaveIdx++;
+          const nextNum = this.currentWaveIdx + 1;
+          this.triggerUpgradeDraft(() => {
+            this.startWave(buildEndlessWave(nextNum));
+          });
+        }
+      }
+    } else if (this.startCfg.mode === 'story') {
+      const nextWave = STORY_WAVES[this.currentWaveIdx];
+      if (nextWave && this.player.gx >= nextWave.triggerX) {
+        this.startWave(nextWave);
+      }
+    }
+  }
+
+  private triggerUpgradeDraft(onDone: () => void): void {
+    const available = UPGRADES.filter((u) => (this.upgradeStacks.get(u.id) ?? 0) < u.maxStacks);
+    if (available.length === 0) {
+      onDone();
+      return;
+    }
+    const shuffled = Phaser.Utils.Array.Shuffle([...available]);
+    const choices = shuffled.slice(0, 3);
+    this.pausedForUpgrade = true;
+    this.callbacks.onRequestUpgrade(choices, (pickedId) => {
+      const curr = this.upgradeStacks.get(pickedId) ?? 0;
+      this.upgradeStacks.set(pickedId, curr + 1);
+      const def = UPGRADES.find((u) => u.id === pickedId);
+      if (def) {
+        this.pickedUpgradeNames.push(`${def.icon}${def.title}`);
+        if (pickedId === 'paid_bathroom') {
+          this.player.maxHp += 25;
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
+        }
+      }
+      this.pausedForUpgrade = false;
+      onDone();
+    });
+  }
+
+  private updateCamera(dt: number): void {
+    const cam = this.cameras.main;
+    let targetX = this.player.gx - VIRTUAL_W * 0.36;
+    if (this.cameraLocked) {
+      targetX = Phaser.Math.Clamp(targetX, this.arenaMinX, Math.max(this.arenaMinX, this.arenaMaxX - VIRTUAL_W));
+    } else {
+      targetX = Phaser.Math.Clamp(targetX, 0, this.worldWidth - VIRTUAL_W);
+    }
+    this.camX = Phaser.Math.Linear(this.camX, targetX, Math.min(1, dt * 6));
+    cam.scrollX = this.camX;
+  }
+
+  private spawnImpactEffect(x: number, y: number, heavy: boolean): void {
+    const fx = this.add
+      .image(x, y, 'fx_impact')
+      .setScale(heavy ? 1.15 : 0.72)
+      .setAngle(Math.random() * 40 - 20)
+      .setDepth(2100);
+    this.tweens.add({
+      targets: fx,
+      scale: heavy ? 1.65 : 1.05,
+      alpha: 0,
+      duration: 140,
+      onComplete: () => fx.destroy()
+    });
+  }
+
+  private spawnKeycapParticles(gx: number, gy: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const sprite = this.add.image(gx, gy - 110, 'particle_keycap').setDepth(2100);
+      this.particles.push({
+        sprite,
+        gx,
+        gy,
+        gz: 110,
+        vx: (Math.random() - 0.5) * 400,
+        vy: (Math.random() - 0.5) * 90,
+        vz: 280 + Math.random() * 280,
+        rotSpeed: (Math.random() - 0.5) * 18,
+        life: 0.75
+      });
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      pt.gx += pt.vx * dt;
+      pt.gy += pt.vy * dt;
+      pt.gz += pt.vz * dt;
+      pt.vz -= GRAVITY * dt;
+      if (pt.gz < 0) {
+        pt.gz = 0;
+        pt.vz = Math.abs(pt.vz) * 0.4;
+      }
+      pt.sprite.setPosition(pt.gx, pt.gy - pt.gz);
+      pt.sprite.rotation += pt.rotSpeed * dt;
+      pt.sprite.setAlpha(Math.min(1, pt.life * 2.5));
+      if (pt.life <= 0) {
+        pt.sprite.destroy();
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateBoomerangs(dt: number): void {
+    const p = this.player;
+    for (let i = this.boomerangs.length - 1; i >= 0; i--) {
+      const b = this.boomerangs[i];
+      b.timer += dt;
+      if (!b.returning && b.timer >= 0.45) {
+        b.returning = true;
+      }
+      if (b.returning) {
+        const dx = p.gx - b.gx;
+        const dy = p.gy - b.gy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 42 || b.timer > 1.8) {
+          b.sprite.destroy();
+          b.shadow.destroy();
+          this.boomerangs.splice(i, 1);
+          continue;
+        }
+        b.gx += (dx / dist) * 760 * dt;
+        b.gy += (dy / dist) * 420 * dt;
+      } else {
+        b.gx += b.vx * dt;
+      }
+      b.sprite.setPosition(b.gx, b.gy - 105).setRotation(b.sprite.rotation + dt * 16);
+      b.shadow.setPosition(b.gx, b.gy);
+
+      const hitSet = b.returning ? b.hitBackIds : b.hitOutIds;
+      for (const e of this.enemies) {
+        if (e.state === 'dead' || e.state === 'grabbed' || hitSet.has(e.id)) continue;
+        if (Math.abs(e.gx - b.gx) < 72 && Math.abs(e.gy - b.gy) < 42) {
+          hitSet.add(e.id);
+          this.applyDamageToEnemy(e, 24 * this.getPlayerDamageMultiplier(), true, Math.sign(b.vx) * 260, 420);
+        }
+      }
+    }
+  }
+
+  private updateSlowZones(dt: number): void {
+    for (let i = this.slowZones.length - 1; i >= 0; i--) {
+      const z = this.slowZones[i];
+      z.life -= dt;
+      z.circle.setAlpha(Math.min(0.45, z.life * 0.25));
+      if (z.life <= 0) {
+        z.circle.destroy();
+        this.slowZones.splice(i, 1);
+      }
+    }
+  }
+
+  private updatePsdBombs(dt: number): void {
+    for (let i = this.psdBombs.length - 1; i >= 0; i--) {
+      const bomb = this.psdBombs[i];
+      bomb.vz -= GRAVITY * 0.72 * dt;
+      bomb.gz += bomb.vz * dt;
+      bomb.sprite.setPosition(bomb.gx, bomb.gy - Math.max(0, bomb.gz)).setRotation(bomb.sprite.rotation + dt * 8);
+      bomb.shadow.setPosition(bomb.gx, bomb.gy);
+      if (bomb.gz <= 0 && !bomb.exploded) {
+        bomb.exploded = true;
+        sfx.playHit(true, 4, false);
+        this.spawnImpactEffect(bomb.gx, bomb.gy - 35, true);
+        this.spawnShockwave(bomb.gx, bomb.gy, 145, 32 * this.getPlayerDamageMultiplier(), 0xc850ff, true);
+        bomb.sprite.destroy();
+        bomb.shadow.destroy();
+        this.psdBombs.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnFloatingText(x: number, y: number, msg: string, color: string): void {
+    const t = this.add
+      .text(x, y, msg, {
+        fontSize: '21px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#111111',
+        strokeThickness: 5
+      })
+      .setOrigin(0.5)
+      .setDepth(2200);
+    this.tweens.add({
+      targets: t,
+      y: y - 48,
+      alpha: 0,
+      duration: 680,
+      ease: 'Cubic.Out',
+      onComplete: () => t.destroy()
+    });
+  }
+
+  private showBanter(f: Fighter, msg: string, color: string, force = false): void {
+    if (!force && this.activeBanters >= 2) return;
+    this.activeBanters++;
+    const t = this.add
+      .text(f.gx, f.gy - f.gz - 298 * f.scaleFactor, msg, {
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color,
+        backgroundColor: 'rgba(18, 16, 26, 0.9)',
+        padding: { x: 9, y: 5 },
+        stroke: '#111',
+        strokeThickness: 2
+      })
+      .setOrigin(0.5)
+      .setDepth(2250);
+    this.tweens.add({
+      targets: t,
+      y: t.y - 26,
+      alpha: 0,
+      duration: 1250,
+      ease: 'Quad.Out',
+      onComplete: () => {
+        this.activeBanters = Math.max(0, this.activeBanters - 1);
+        t.destroy();
+      }
+    });
+  }
+
+  private pushHud(force: boolean): void {
+    if (!force && this.runFinished) return;
+    const p = this.player;
+    const boss = this.enemies.find((e) => e.kind.startsWith('boss') && e.state !== 'dead');
+
+    let heavyLabel = this.profile.heavyLabel;
+    if (p.carriedPropKind === 'chair') heavyLabel = '砸折凳!';
+    else if (p.carriedPropKind === 'waterjug') heavyLabel = '砸水桶!';
+    else if (p.grabbedTarget) heavyLabel = '砸出去!';
+    else if (
+      this.props.some(
+        (pr) => pr.kind === 'chair' && !pr.thrown && Math.abs(pr.gx - p.gx) < 88 && Math.abs(pr.gy - p.gy) < 46
+      )
+    ) {
+      heavyLabel = '抄折凳!';
+    } else if (
+      this.props.some(
+        (pr) => pr.kind === 'waterjug' && !pr.thrown && Math.abs(pr.gx - p.gx) < 82 && Math.abs(pr.gy - p.gy) < 42
+      )
+    ) {
+      heavyLabel = '搬水桶';
+    } else if (this.profile.id === 'xiaowang' && this.findGrabCandidate()) {
+      heavyLabel = '抓同事!';
+    }
+
+    const downedNear = this.enemies.some(
+      (e) => e.state === 'downed' && Math.abs(e.gx - p.gx) < 85 && Math.abs(e.gy - p.gy) < 40
+    );
+    const lightLabel = p.carriedPropKind === 'chair' ? '好折凳!' : downedNear ? '踩他一脚!' : '连拳';
+
+    this.callbacks.onHudUpdate({
+      hp: p.hp,
+      maxHp: p.maxHp,
+      rage: Math.round(this.rageValue),
+      score: this.score,
+      combo: this.combo,
+      waveLabel: this.activeWaveLabel,
+      coffeeTimer: this.coffeeTimer,
+      rageActive: this.rageTimer > 0,
+      heavyLabel,
+      lightLabel,
+      bossName: boss ? boss.name : null,
+      bossHp: boss ? boss.hp : 0,
+      bossMaxHp: boss ? boss.maxHp : 1
+    });
+  }
+
+  private finishRun(victory: boolean): void {
+    this.runFinished = true;
+    this.pushHud(true);
+    this.callbacks.onRunEnd({
+      victory,
+      mode: this.startCfg.mode,
+      characterName: this.profile.name,
+      score: this.score,
+      maxCombo: this.maxCombo,
+      kills: this.kills,
+      waveReached: this.startCfg.mode === 'story' ? Math.min(STORY_WAVES.length, this.currentWaveIdx + 1) : this.currentWaveIdx + 1,
+      upgrades: [...this.pickedUpgradeNames]
+    });
+  }
+}

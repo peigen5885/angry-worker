@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>暴走打工人 Angry Worker</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage-rotator" class="stage-rotator">
+        <div id="stage-frame" class="stage-frame">
+          <div id="game-container"></div>
+
+          <!-- 主标题 / 街机风选人与模式选择界面 -->
+          <div id="menu-overlay" class="overlay menu-bg">
+            <div class="arcade-menu">
+              <!-- 左侧：大立绘英雄展示区 -->
+              <div class="hero-showcase">
+                <div class="hero-sunburst"></div>
+                <img id="hero-preview-img" class="hero-preview-img" src="./assets/heroes/xiaowang_idle.png" alt="角色立绘" />
+                <div class="hero-caption">
+                  <div class="hero-name-row">
+                    <span id="hero-preview-name" class="hero-preview-name">暴走小王</span>
+                    <span id="hero-preview-tag" class="hero-preview-tag">抓投流</span>
+                  </div>
+                  <p id="hero-preview-desc" class="hero-preview-desc"></p>
+                  <div id="hero-preview-ult" class="hero-preview-ult"></div>
+                </div>
+              </div>
+
+              <!-- 右侧：标题 + 模式切换 + 头像选角 + 开干按钮 -->
+              <div class="menu-right">
+                <div class="menu-title-block">
+                  <h1 class="game-title">暴走打工人</h1>
+                  <div class="mode-switch">
+                    <button class="mode-btn active" data-mode="story">职场剧情闯关</button>
+                    <button class="mode-btn" data-mode="endless">18:00 无尽突围</button>
+                  </div>
+                </div>
+
+                <div id="character-grid" class="character-grid"></div>
+
+                <div class="menu-footer">
+                  <div id="best-record-text" class="best-record"></div>
+                  <button id="btn-start-game" class="btn-primary btn-go">拍桌开干！</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3秒开场漫画剧情气泡层 -->
+          <div id="story-overlay" class="overlay hidden">
+            <div class="story-card">
+              <div id="story-step-badge" class="story-badge">08:59:59 · 公司门口</div>
+              <div id="story-speaker" class="story-speaker">系统通知</div>
+              <p id="story-text" class="story-text"></p>
+              <div class="story-actions">
+                <button id="btn-story-skip" class="btn-secondary">跳过剧情</button>
+                <button id="btn-story-next" class="btn-primary">继续</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 战斗 HUD 与触控层（对齐于舞台框内部） -->
+          <div id="hud-overlay" class="hud-layer hidden">
+            <div class="hud-top">
+              <div class="hud-left">
+                <img id="hud-avatar-img" class="hud-avatar-img" src="./assets/rig/head_xiaowang.png" alt="" />
+                <div class="hud-bars">
+                  <div class="hud-name-row">
+                    <span id="hud-char-name">暴走小王</span>
+                    <span id="hud-buff-pill" class="buff-pill hidden">冰美式加速!</span>
+                  </div>
+                  <div class="bar-track hp-track">
+                    <div id="hud-hp-fill" class="bar-fill hp-fill"></div>
+                    <span id="hud-hp-text" class="bar-text">160 / 160</span>
+                  </div>
+                  <div class="bar-track rage-track">
+                    <div id="hud-rage-fill" class="bar-fill rage-fill"></div>
+                    <span id="hud-rage-text" class="bar-text">血压 0%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hud-center">
+                <div id="hud-wave-banner" class="wave-badge">第 1 波</div>
+                <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+                  <div id="boss-name" class="boss-name">BOSS · 冷面考勤专员</div>
+                  <div class="bar-track boss-track">
+                    <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hud-right">
+                <div class="score-box">
+                  <div id="hud-score" class="score-val">0</div>
+                  <div id="hud-combo" class="combo-val hidden">COMBO x1</div>
+                </div>
+                <div class="hud-tools">
+                  <button id="btn-toggle-pad" class="icon-btn" title="虚拟摇杆开关">🎮</button>
+                  <button id="btn-sound" class="icon-btn" title="音效开关">🔊</button>
+                  <button id="btn-home" class="icon-btn" title="返回选人">🏠</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="toast-banner" class="toast-banner hidden"></div>
+
+            <!-- 电脑端极简键位提示 -->
+            <div id="pc-keys-bar" class="pc-keys-bar hidden">
+              WASD/方向键 移动 · J 轻击/折凳 · K 绝技/抓投/抄武器 · L 闪避 · Space 如来神掌大招
+            </div>
+
+            <!-- 手机触控按钮层 -->
+            <div id="touch-controls" class="touch-controls">
+              <div id="joystick-zone" class="joystick-zone">
+                <div id="joystick-base" class="joystick-base">
+                  <div id="joystick-stick" class="joystick-stick"></div>
+                </div>
+              </div>
+
+              <div class="action-zone">
+                <button id="btn-rage" class="action-btn btn-rage hidden">
+                  <span class="btn-main">破防大招</span>
+                </button>
+                <div class="action-cluster">
+                  <button id="btn-dodge" class="action-btn btn-dodge">
+                    <span class="btn-main">闪避</span>
+                  </button>
+                  <button id="btn-heavy" class="action-btn btn-heavy">
+                    <span id="btn-heavy-label" class="btn-main">重击/抓投</span>
+                  </button>
+                  <button id="btn-light" class="action-btn btn-light">
+                    <span id="btn-light-label" class="btn-main">连拳</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 肉鸽三选一强化弹窗 -->
+          <div id="upgrade-overlay" class="overlay hidden">
+            <div class="upgrade-panel">
+              <div class="badge-tag">摸鱼喘息时间 · 选择一项职场外挂</div>
+              <h2 class="upgrade-title">血压未消，继续整顿职场！</h2>
+              <div id="upgrade-cards" class="upgrade-cards"></div>
+            </div>
+          </div>
+
+          <!-- 战绩结算与分享卡弹窗 -->
+          <div id="result-overlay" class="overlay hidden">
+            <div class="result-panel">
+              <div id="result-tag" class="badge-tag">今日战斗报告</div>
+              <h2 id="result-title" class="result-title">准点下班成功！</h2>
+              <p id="result-subtitle" class="result-subtitle"></p>
+              <div id="result-stats" class="result-stats"></div>
+              <div id="result-upgrades" class="result-upgrades"></div>
+              <div class="result-actions">
+                <button id="btn-copy-summary" class="btn-secondary">复制战绩发群里</button>
+                <button id="btn-play-again" class="btn-primary">再来一局</button>
+                <button id="btn-back-menu" class="btn-secondary">换个打工人</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

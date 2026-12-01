@@ -1,0 +1,92 @@
+import { CharacterProfile } from '../types';
+
+export const CHARACTERS: CharacterProfile[] = [
+  {
+    id: 'xiaowang',
+    name: '暴走小王',
+    title: '全能社畜 · 如来神掌',
+    emoji: '👔',
+    badgeColor: '#ff4b2b',
+    unlocked: true,
+    description: '白衬衫+红领带，快拳4连击流畅，抓起晕眩同事当保龄球砸倒一片，绝招从天而降召唤黄金如来神掌！',
+    ultimateName: '如来神掌·拍桌消灾：天降金掌全屏震飞',
+    heavyLabel: '抓投/暴扣',
+    maxHp: 170,
+    walkSpeed: 250,
+    runSpeed: 400,
+    attackPower: 14,
+    attackRange: 94,
+    shirtColor: 0xf4f6fb,
+    tieColor: 0xd92b2b,
+    hairColor: 0x1e1d26,
+    hasGlasses: false,
+    weaponType: 'fist'
+  },
+  {
+    id: 'laozhang',
+    name: '格子衫老张',
+    title: '硬核程序 · Ctrl+Z 撤回',
+    emoji: '⌨️',
+    badgeColor: '#24d2ff',
+    unlocked: true,
+    description: '机械键盘横扫千军，重击自带「Ctrl+Z 撤回」——把飞远的同事强行吸回身前继续连打！',
+    ultimateName: '删库跑路+狮吼功：蓝屏音浪全屏清场',
+    heavyLabel: '键盘/Ctrl+Z',
+    maxHp: 195,
+    walkSpeed: 230,
+    runSpeed: 365,
+    attackPower: 16,
+    attackRange: 114,
+    shirtColor: 0x3b7dd8,
+    tieColor: 0x222536,
+    hairColor: 0x2a2420,
+    hasGlasses: true,
+    weaponType: 'keyboard'
+  },
+  {
+    id: 'xiaoge',
+    name: '极速小哥',
+    title: '准点闪送 · 无敌风火轮',
+    emoji: '🛵',
+    badgeColor: '#ffcc33',
+    unlocked: true,
+    description: '超时前10秒肾上腺素飙升！高速飞腿连击，重击甩出外卖保温箱当回旋镖来回连打两段！',
+    ultimateName: '无敌风火轮：极速旋风冲锋撞飞全场',
+    heavyLabel: '保温箱回旋镖',
+    maxHp: 155,
+    walkSpeed: 295,
+    runSpeed: 465,
+    attackPower: 13,
+    attackRange: 98,
+    shirtColor: 0xffc400,
+    tieColor: 0x1a1a1a,
+    hairColor: 0x1a1a1a,
+    hasGlasses: false,
+    weaponType: 'box'
+  },
+  {
+    id: 'amei',
+    name: '毒舌阿美',
+    title: '乙方克星 · 还我漂漂拳',
+    emoji: '🎨',
+    badgeColor: '#c850ff',
+    unlocked: true,
+    description: '巨型数位压感笔连刺，重击轰出周星驰同款「还我漂漂拳」定身美颜暴击并触发咖啡减速区！',
+    ultimateName: '终稿轰炸.psd：全屏天降终稿爆破',
+    heavyLabel: '还我漂漂拳',
+    maxHp: 160,
+    walkSpeed: 255,
+    runSpeed: 405,
+    attackPower: 15,
+    attackRange: 108,
+    shirtColor: 0x9b5de5,
+    tieColor: 0xff5d8f,
+    hairColor: 0x3d1e4d,
+    hasGlasses: false,
+    weaponType: 'stylus'
+  }
+];
+
+export function getCharacterById(id: string): CharacterProfile {
+  return CHARACTERS.find((c) => c.id === id) ?? CHARACTERS[0];
+}
