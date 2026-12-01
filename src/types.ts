@@ -32,7 +32,16 @@ export interface UpgradeDef {
   maxStacks: number;
 }
 
-export type EnemyKind = 'intern' | 'coffee_rush' | 'ppt_slinger' | 'blame_elite' | 'boss_hr' | 'boss_pie';
+export type EnemyKind =
+  | 'intern'
+  | 'coffee_rush'
+  | 'ppt_slinger'
+  | 'shield_guard'
+  | 'blame_elite'
+  | 'boss_hr'
+  | 'boss_pm'
+  | 'boss_cto'
+  | 'boss_pie';
 export type StageBiome = 'office' | 'conference' | 'night' | 'rooftop';
 
 export interface DialogLine {
@@ -76,16 +85,20 @@ export interface WaveDef {
   victoryCutscene?: DialogLine[];
   routeChoices?: RouteChoice[];
   spawns: WaveSpawnEntry[];
+  subWaves?: WaveSpawnEntry[][];
   dropCoffee?: boolean;
   dropWaterJug?: boolean;
   dropChair?: boolean;
   dropExtinguisher?: boolean;
   dropGolf?: boolean;
   dropStapler?: boolean;
+  dropWig?: boolean;
   crates?: number;
   printers?: number;
   pcs?: number;
   shredders?: number;
+  microwaves?: number;
+  wechatRain?: boolean;
   isBossWave?: boolean;
 }
 
@@ -106,4 +119,6 @@ export interface RunSummary {
   upgrades: string[];
   coinsEarned: number;
   newTrophies: string[];
+  endingTitle?: string;
+  endingDesc?: string;
 }

@@ -406,4 +406,134 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.arc(53, 86, 8, 0, Math.PI * 2);
     ctx.fill();
   });
+
+  // Microwave Hazard (shove stunned enemies in for Ding! Popcorn stun)
+  createCanvasTex(scene, 'prop_microwave', 106, 84, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#e2e8f0';
+    drawRoundedRect(ctx, 8, 12, 90, 62, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(16, 22, 50, 40);
+    ctx.strokeRect(16, 22, 50, 40);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(72, 24, 18, 16);
+    ctx.fillStyle = '#ffcc33';
+    ctx.font = '900 12px sans-serif';
+    ctx.fillText('叮!', 31, 46);
+  });
+
+  // Demand/Administrative Front Shield for shield_guard enemies
+  createCanvasTex(scene, 'prop_shield', 54, 106, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#f8fafc';
+    drawRoundedRect(ctx, 6, 8, 42, 90, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(10, 14, 34, 18);
+    ctx.fillStyle = '#111';
+    ctx.font = '900 12px sans-serif';
+    ctx.fillText('免责', 14, 48);
+    ctx.fillText('挡牌', 14, 66);
+    ctx.fillText('勿打', 14, 84);
+  });
+
+  // Boss Balding Wig Disguise!
+  createCanvasTex(scene, 'prop_wig', 72, 42, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#ffd6a5';
+    ctx.beginPath();
+    ctx.ellipse(36, 24, 24, 14, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#27272a';
+    ctx.fillRect(10, 20, 12, 16);
+    ctx.strokeRect(10, 20, 12, 16);
+    ctx.fillRect(50, 20, 12, 16);
+    ctx.strokeRect(50, 20, 12, 16);
+    ctx.fillStyle = '#ffcc33';
+    ctx.font = '900 10px sans-serif';
+    ctx.fillText('总', 30, 22);
+  });
+
+  // Cleaning Auntie Wet Slippery Floor Puddle
+  createCanvasTex(scene, 'fx_wet_floor', 140, 62, (ctx) => {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.5)';
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(70, 31, 60, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 12px sans-serif';
+    ctx.fillText('⚠️ 地滑', 44, 35);
+  });
+
+  // Reflectable WeChat Voice/Message Brick!
+  createCanvasTex(scene, 'fx_wechat_brick', 120, 56, (ctx) => {
+    ctx.fillStyle = '#95ec69';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    drawRoundedRect(ctx, 6, 6, 108, 44, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#111';
+    ctx.font = '900 16px sans-serif';
+    ctx.fillText('在吗？语音59"', 14, 34);
+  });
+
+  // 3 Smashable Ending Finale Props!
+  createCanvasTex(scene, 'prop_end_chair', 96, 118, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#ffd700';
+    drawRoundedRect(ctx, 22, 14, 52, 62, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#b91c1c';
+    drawRoundedRect(ctx, 26, 72, 44, 16, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(43, 88, 10, 20);
+    ctx.fillRect(24, 104, 48, 8);
+  });
+
+  createCanvasTex(scene, 'prop_end_safe', 96, 108, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#475569';
+    drawRoundedRect(ctx, 12, 14, 72, 82, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(48, 55, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#111';
+    ctx.font = '900 14px sans-serif';
+    ctx.fillText('金库', 34, 60);
+  });
+
+  createCanvasTex(scene, 'prop_end_breaker', 84, 114, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#e11d48';
+    drawRoundedRect(ctx, 14, 14, 56, 86, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(26, 30, 32, 44);
+    ctx.strokeRect(26, 30, 32, 44);
+    ctx.fillStyle = '#111';
+    ctx.font = '900 18px sans-serif';
+    ctx.fillText('⚡闸', 28, 60);
+  });
 }

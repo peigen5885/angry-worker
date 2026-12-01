@@ -527,15 +527,21 @@ const callbacks: SceneCallbacks = {
     inputMgr.resetJoystick();
     lastSummary = summary;
     saveBestRecord(summary.score, summary.waveReached);
-    resultTag.textContent = summary.victory ? '喜提 N+1 + 全勤奖荣归故里!' : '加班过度 · 被第18版方案埋了';
+    resultTag.textContent = summary.endingTitle
+      ? summary.endingTitle
+      : summary.victory
+        ? '喜提 N+1 + 全勤奖荣归故里!'
+        : '加班过度 · 被第18版方案埋了';
     resultTitle.textContent = summary.victory ? '准点下班大胜利！' : '今天暂时没顶住...';
-    resultSubtitle.textContent = `${summary.characterName} · ${
-      summary.mode === 'story'
-        ? '写字楼大逃杀'
-        : summary.mode === 'hell996'
-          ? '🔥 996 魔鬼加班'
-          : '18:00 准点突围(无尽)'
-    }`;
+    resultSubtitle.textContent = summary.endingDesc
+      ? `${summary.characterName} · ${summary.endingDesc}`
+      : `${summary.characterName} · ${
+          summary.mode === 'story'
+            ? '写字楼大逃杀'
+            : summary.mode === 'hell996'
+              ? '🔥 996 魔鬼加班'
+              : '18:00 准点突围(无尽)'
+        }`;
     const trophyHint = summary.newTrophies.length ? ` · 🏆解锁新战利品 x${summary.newTrophies.length}!` : '';
     resultPayout.textContent = `💰 本局 N+1 结算：+${summary.coinsEarned} 赔偿金${trophyHint}`;
     renderMetaWallet();

@@ -10,7 +10,7 @@ import {
 import { getCharacterById } from '../data/characters';
 import { loadMetaState, MetaSaveState, saveMetaState } from '../data/meta';
 import { UPGRADES } from '../data/upgrades';
-import { buildEndlessWave, STORY_WAVES } from '../data/waves';
+import { buildEndlessWave, getCampaignWaves } from '../data/waves';
 import { ensureGameTextures, preloadGameAssets, preloadLateAssets } from '../graphics/spriteFactory';
 import { InputManager } from '../input/InputManager';
 import {
@@ -24,7 +24,8 @@ import {
   RunSummary,
   StageBiome,
   UpgradeDef,
-  WaveDef
+  WaveDef,
+  WaveSpawnEntry
 } from '../types';
 import { createFighterVisual, Fighter, FighterRigConfig, syncFighterVisual } from './FighterEntity';
 
@@ -61,7 +62,7 @@ export interface SceneCallbacks {
 
 interface FloorProp {
   id: string;
-  kind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | 'bento' | 'golf' | 'stapler' | 'coin';
+  kind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | 'bento' | 'golf' | 'stapler' | 'coin' | 'wig';
   gx: number;
   gy: number;
   gz: number;
@@ -84,13 +85,39 @@ interface DestructibleCrate {
   hp: number;
 }
 
-interface ShredderHazard {
+interface ArenaHazard {
   id: string;
+  kind: 'shredder' | 'microwave' | 'wet_floor';
   gx: number;
   gy: number;
   sprite: Phaser.GameObjects.Image;
-  shadow: Phaser.GameObjects.Image;
+  shadow?: Phaser.GameObjects.Image;
   cooldown: number;
+  life?: number;
+}
+
+interface WechatBrick {
+  sprite: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
+  gx: number;
+  gy: number;
+  gz: number;
+  vx: number;
+  vz: number;
+  reflected: boolean;
+  life: number;
+  hitIds: Set<string>;
+}
+
+interface EndingProp {
+  key: 'chair' | 'safe' | 'breaker';
+  title: string;
+  desc: string;
+  bonusCoins: number;
+  sprite: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+  gx: number;
+  gy: number;
 }
 
 interface AwakenedZone {
@@ -221,10 +248,24 @@ export class OfficeScene extends Phaser.Scene {
   private psdBombs: PsdBomb[] = [];
   private blackPots: BlackPotMine[] = [];
   private keycapMissiles: KeycapMissile[] = [];
-  private shredders: ShredderHazard[] = [];
+  private hazards: ArenaHazard[] = [];
+  private wechatBricks: WechatBrick[] = [];
   private awakenedZones: AwakenedZone[] = [];
   private floorDecals: Phaser.GameObjects.Image[] = [];
   private allies: Fighter[] = [];
+  private endingProps: EndingProp[] = [];
+  private endingChoiceActive = false;
+  private chosenEndingTitle?: string;
+  private chosenEndingDesc?: string;
+
+  private pendingSubWaves: WaveSpawnEntry[][] = [];
+  private wechatRainTimer = 0;
+  private auntieTimer = 14;
+  private clashBoss: Fighter | null = null;
+  private clashTimer = 0;
+  private clashScore = 50;
+  private clashUiText?: Phaser.GameObjects.Text;
+  private bossJumpRing?: Phaser.GameObjects.Arc;
   private bossWarningGraphics!: Phaser.GameObjects.Graphics;
   private bgImage!: Phaser.GameObjects.Image;
   private currentBiome: StageBiome = 'office';
@@ -375,14 +416,36 @@ export class OfficeScene extends Phaser.Scene {
       this.cameras.main.scrollX = this.camX;
       this.startWave(buildEndlessWave(1));
     } else {
+      const waves = getCampaignWaves(this.profile.id);
+      const firstWave = waves[0];
+      if (firstWave && firstWave.biome !== 'office') {
+        this.currentBiome = firstWave.biome;
+        const firstTex = this.biomeToTexture(firstWave.biome);
+        if (this.textures.exists(firstTex)) {
+          this.bgImage.setTexture(firstTex);
+        } else {
+          this.load.once(`filecomplete-image-${firstTex}`, () => {
+            if (this.scene.isActive('OfficeScene') && this.currentBiome === firstWave.biome) {
+              this.bgImage.setTexture(firstTex);
+            }
+          });
+        }
+      }
       this.arenaMinX = 0;
       this.arenaMaxX = this.worldWidth;
       this.cameraLocked = false;
-      this.activeWaveLabel = this.startCfg.mode === 'hell996' ? '🔥996 1-1 早高峰打卡' : '1-1 早高峰打卡区';
+      this.activeWaveLabel =
+        this.startCfg.mode === 'hell996'
+          ? `🔥996 ${this.profile.id === 'laozhang' ? '敏捷评审室' : '早高峰打卡'}`
+          : this.profile.id === 'laozhang'
+            ? '老张线 1-1 · 敏捷评审屋'
+            : '小王线 1-1 · 早高峰工位';
       this.callbacks.onToast(
         this.startCfg.mode === 'hell996'
           ? '🔥 996 魔鬼加班开启！向右踏平高层！➔'
-          : '向右走到工位区，找主管算账！➔'
+          : this.profile.id === 'laozhang'
+            ? '向右走进会议室，找产品经理算账！➔'
+            : '向右走到工位区，找主管算账！➔'
       );
       this.goIndicator.setVisible(true);
     }
@@ -396,7 +459,22 @@ export class OfficeScene extends Phaser.Scene {
     this.allies = [];
     this.props = [];
     this.crates = [];
-    this.shredders = [];
+    this.hazards = [];
+    this.wechatBricks = [];
+    this.endingProps = [];
+    this.endingChoiceActive = false;
+    this.chosenEndingTitle = undefined;
+    this.chosenEndingDesc = undefined;
+    this.pendingSubWaves = [];
+    this.wechatRainTimer = 0;
+    this.auntieTimer = 13;
+    this.clashBoss = null;
+    this.clashTimer = 0;
+    this.clashScore = 50;
+    this.clashUiText?.destroy();
+    this.clashUiText = undefined;
+    this.bossJumpRing?.destroy();
+    this.bossJumpRing = undefined;
     this.awakenedZones = [];
     this.floorDecals = [];
     this.projectiles = [];
@@ -463,11 +541,17 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.crates = [];
 
-    for (const sh of this.shredders) {
+    for (const sh of this.hazards) {
       sh.sprite.destroy();
-      sh.shadow.destroy();
+      sh.shadow?.destroy();
     }
-    this.shredders = [];
+    this.hazards = [];
+
+    for (const wb of this.wechatBricks) {
+      wb.sprite.destroy();
+      wb.shadow.destroy();
+    }
+    this.wechatBricks = [];
 
     for (const dec of this.floorDecals) {
       dec.destroy();
@@ -612,6 +696,11 @@ export class OfficeScene extends Phaser.Scene {
       aiActionTimer: 0,
       bossChargeDirX: 1,
       bossChargeDirY: 0,
+      hitsTakenInBurst: 0,
+      bugShrunkTimer: 0,
+      wigDisguiseTimer: 0,
+      squashX: 1,
+      squashY: 1,
       visual
     };
     syncFighterVisual(this.player, false);
@@ -620,12 +709,13 @@ export class OfficeScene extends Phaser.Scene {
   private spawnEnemy(kind: EnemyKind, gx: number, gy: number): Fighter {
     const id = `enemy_${this.nextId++}`;
     let name = NPC_NAMES[Math.floor(Math.random() * NPC_NAMES.length)];
-    let maxHp = 105;
+    let maxHp = 190;
     let maxArmor = 0;
     let weight = 3;
     let scaleFactor = 0.82;
     let superArmor = false;
     let isBoss = false;
+    let hasShield = false;
     let baseTint: number | null = null;
     let rig: FighterRigConfig = {
       roleKey: 'intern',
@@ -635,7 +725,7 @@ export class OfficeScene extends Phaser.Scene {
 
     if (kind === 'coffee_rush') {
       name = '内卷咖啡怪';
-      maxHp = 95;
+      maxHp = 175;
       rig = {
         roleKey: 'coffee',
         headNormal: 'rig_head_coffee',
@@ -643,16 +733,28 @@ export class OfficeScene extends Phaser.Scene {
       };
     } else if (kind === 'ppt_slinger') {
       name = 'PPT赋能怪';
-      maxHp = 120;
+      maxHp = 210;
       rig = {
         roleKey: 'ppt',
         headNormal: 'rig_head_ppt',
         headHurt: 'rig_head_ppt'
       };
+    } else if (kind === 'shield_guard') {
+      name = '免责挡牌护卫';
+      maxHp = 290;
+      weight = 5;
+      scaleFactor = 0.88;
+      hasShield = true;
+      rig = {
+        roleKey: 'ppt',
+        headNormal: 'rig_head_ppt',
+        headHurt: 'rig_head_intern_dizzy',
+        bodyWidthScale: 1.08
+      };
     } else if (kind === 'blame_elite') {
       name = '甩锅主管';
-      maxHp = 260;
-      maxArmor = 110;
+      maxHp = 480;
+      maxArmor = 160;
       weight = 6;
       scaleFactor = 0.96;
       superArmor = true;
@@ -664,8 +766,8 @@ export class OfficeScene extends Phaser.Scene {
       };
     } else if (kind === 'boss_hr') {
       name = 'BOSS·冷面考勤专员';
-      maxHp = 1650;
-      maxArmor = 280;
+      maxHp = 1900;
+      maxArmor = 290;
       weight = 10;
       scaleFactor = 1.14;
       superArmor = true;
@@ -677,10 +779,41 @@ export class OfficeScene extends Phaser.Scene {
         lungePoseTex: 'pose_boss_punch',
         bodyWidthScale: 1.12
       };
+    } else if (kind === 'boss_pm') {
+      name = 'BOSS·全票否决产品总监';
+      maxHp = 1850;
+      maxArmor = 290;
+      weight = 10;
+      scaleFactor = 1.12;
+      superArmor = true;
+      isBoss = true;
+      hasShield = true;
+      rig = {
+        roleKey: 'boss',
+        headNormal: 'rig_head_manager',
+        headHurt: 'rig_head_boss_dizzy',
+        lungePoseTex: 'pose_boss_punch',
+        bodyWidthScale: 1.16
+      };
+    } else if (kind === 'boss_cto') {
+      name = 'BOSS·架构狂魔 CTO';
+      maxHp = 2350;
+      maxArmor = 340;
+      weight = 10;
+      scaleFactor = 1.15;
+      superArmor = true;
+      isBoss = true;
+      rig = {
+        roleKey: 'boss',
+        headNormal: 'rig_head_boss',
+        headHurt: 'rig_head_boss_dizzy',
+        lungePoseTex: 'pose_boss_punch',
+        bodyWidthScale: 1.18
+      };
     } else if (kind === 'boss_pie') {
       name = '终极魔王·画饼董事长';
-      maxHp = 2850;
-      maxArmor = 380;
+      maxHp = 3100;
+      maxArmor = 400;
       weight = 10;
       scaleFactor = 1.18;
       superArmor = true;
@@ -709,6 +842,7 @@ export class OfficeScene extends Phaser.Scene {
       scaleFactor,
       label: name,
       isBoss,
+      hasShield,
       baseTint
     });
 
@@ -740,6 +874,7 @@ export class OfficeScene extends Phaser.Scene {
       hitFlashTimer: 0,
       invulnTimer: 0,
       superArmor,
+      hasShield,
       comboStep: 0,
       comboWindowTimer: 0,
       queuedAction: null,
@@ -757,6 +892,11 @@ export class OfficeScene extends Phaser.Scene {
       aiActionTimer: 0,
       bossChargeDirX: -1,
       bossChargeDirY: 0,
+      hitsTakenInBurst: 0,
+      bugShrunkTimer: 0,
+      wigDisguiseTimer: 0,
+      squashX: 1,
+      squashY: 1,
       visual
     };
 
@@ -828,6 +968,11 @@ export class OfficeScene extends Phaser.Scene {
       aiActionTimer: 0,
       bossChargeDirX: 1,
       bossChargeDirY: 0,
+      hitsTakenInBurst: 0,
+      bugShrunkTimer: 0,
+      wigDisguiseTimer: 0,
+      squashX: 1,
+      squashY: 1,
       visual
     };
     this.allies.push(f);
@@ -836,7 +981,7 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private spawnProp(
-    kind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | 'bento' | 'golf' | 'stapler' | 'coin',
+    kind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | 'bento' | 'golf' | 'stapler' | 'coin' | 'wig',
     gx: number,
     gy: number
   ): void {
@@ -853,9 +998,11 @@ export class OfficeScene extends Phaser.Scene {
                 ? 'prop_golf'
                 : kind === 'stapler'
                   ? 'prop_stapler'
-                  : kind === 'coin'
-                    ? 'prop_coffee'
-                    : 'prop_waterjug';
+                  : kind === 'wig'
+                    ? 'prop_wig'
+                    : kind === 'coin'
+                      ? 'prop_coffee'
+                      : 'prop_waterjug';
     const scale =
       kind === 'chair'
         ? 0.84
@@ -867,9 +1014,11 @@ export class OfficeScene extends Phaser.Scene {
               ? 0.92
               : kind === 'stapler'
                 ? 0.96
-                : kind === 'coin'
-                  ? 0.65
-                  : 0.92;
+                : kind === 'wig'
+                  ? 0.92
+                  : kind === 'coin'
+                    ? 0.65
+                    : 0.92;
     const clampedY = Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 15, FLOOR_MAX_Y - 15);
     const shadow = this.add.image(gx, clampedY, 'tex_shadow').setScale(0.62).setDepth(clampedY - 2);
     const sprite = this.add.image(gx, clampedY - 26, tex).setScale(scale).setDepth(clampedY);
@@ -890,13 +1039,31 @@ export class OfficeScene extends Phaser.Scene {
     });
   }
 
-  private spawnShredder(gx: number, gy: number): void {
+  private spawnHazard(kind: 'shredder' | 'microwave' | 'wet_floor', gx: number, gy: number): void {
     const clampedX = Phaser.Math.Clamp(gx, this.arenaMinX + 95, this.arenaMaxX - 95);
-    const clampedY = Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 32, FLOOR_MAX_Y - 26);
+    const clampedY = Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 26, FLOOR_MAX_Y - 22);
+    if (kind === 'wet_floor') {
+      const sprite = this.add.image(clampedX, clampedY, 'fx_wet_floor').setDepth(FLOOR_MIN_Y - 16);
+      this.hazards.push({
+        id: `haz_${this.nextId++}`,
+        kind,
+        gx: clampedX,
+        gy: clampedY,
+        sprite,
+        cooldown: 0,
+        life: 8.5
+      });
+      return;
+    }
     const shadow = this.add.image(clampedX, clampedY, 'tex_shadow').setScale(1.12).setDepth(clampedY - 2);
-    const sprite = this.add.image(clampedX, clampedY - 40, 'prop_shredder').setScale(1.02).setDepth(clampedY);
-    this.shredders.push({
-      id: `shred_${this.nextId++}`,
+    const tex = kind === 'microwave' ? 'prop_microwave' : 'prop_shredder';
+    const sprite = this.add
+      .image(clampedX, clampedY - (kind === 'microwave' ? 32 : 40), tex)
+      .setScale(1.02)
+      .setDepth(clampedY);
+    this.hazards.push({
+      id: `haz_${this.nextId++}`,
+      kind,
       gx: clampedX,
       gy: clampedY,
       sprite,
@@ -983,30 +1150,8 @@ export class OfficeScene extends Phaser.Scene {
     });
   }
 
-  private startWave(wave: WaveDef): void {
-    this.waveActive = true;
-    this.activeWaveLabel = this.startCfg.mode === 'hell996' ? `🔥996 ${wave.label}` : wave.label;
-    this.goIndicator.setVisible(false);
-    this.skitMode = null;
-    this.skitTargetEnemy = null;
-    if (this.skitCryIntern) {
-      this.skitCryIntern.visual.root.destroy();
-      this.skitCryIntern.visual.shadow.destroy();
-      this.skitCryIntern = null;
-    }
-    this.skitPendingDialog = null;
-
-    if (this.startCfg.mode === 'endless' && wave.biome !== this.currentBiome) {
-      this.switchBiome(wave.biome, false);
-    }
-
-    if (this.startCfg.mode === 'story' || this.startCfg.mode === 'hell996') {
-      this.arenaMinX = Math.max(0, wave.triggerX - 180);
-      this.arenaMaxX = Math.min(this.worldWidth, this.arenaMinX + wave.arenaWidth);
-      this.cameraLocked = true;
-    }
-
-    for (const group of wave.spawns) {
+  private spawnWaveGroup(groups: WaveSpawnEntry[], skipBossBanter = false): void {
+    for (const group of groups) {
       const count =
         this.startCfg.mode === 'hell996' && !group.kind.startsWith('boss') ? group.count + 1 : group.count;
       for (let i = 0; i < count; i++) {
@@ -1019,11 +1164,40 @@ export class OfficeScene extends Phaser.Scene {
         const laneStep = (FLOOR_MAX_Y - FLOOR_MIN_Y - 70) / 4;
         const spawnY = FLOOR_MIN_Y + 35 + ((i * 1.37) % 4) * laneStep;
         const enemy = this.spawnEnemy(group.kind, spawnX, spawnY);
-        if (!wave.skit && (group.kind === 'boss_hr' || group.kind === 'boss_pie')) {
-          this.showBanter(enemy, BOSS_INTRO_LINES[group.kind], '#ffdf6b', true);
+        if (!skipBossBanter && group.kind.startsWith('boss')) {
+          const bLine = BOSS_INTRO_LINES[group.kind as keyof typeof BOSS_INTRO_LINES];
+          if (bLine) this.showBanter(enemy, bLine, '#ffdf6b', true);
         }
       }
     }
+  }
+
+  private startWave(wave: WaveDef): void {
+    this.waveActive = true;
+    this.activeWaveLabel = this.startCfg.mode === 'hell996' ? `🔥996 ${wave.label}` : wave.label;
+    this.goIndicator.setVisible(false);
+    this.skitMode = null;
+    this.skitTargetEnemy = null;
+    if (this.skitCryIntern) {
+      this.skitCryIntern.visual.root.destroy();
+      this.skitCryIntern.visual.shadow.destroy();
+      this.skitCryIntern = null;
+    }
+    this.skitPendingDialog = null;
+    this.pendingSubWaves = wave.subWaves ? [...wave.subWaves] : [];
+    this.wechatRainTimer = wave.wechatRain ? 1.8 : 0;
+
+    if (wave.biome !== this.currentBiome) {
+      this.switchBiome(wave.biome, false);
+    }
+
+    if (this.startCfg.mode === 'story' || this.startCfg.mode === 'hell996') {
+      this.arenaMinX = Math.max(0, wave.triggerX - 180);
+      this.arenaMaxX = Math.min(this.worldWidth, this.arenaMinX + wave.arenaWidth);
+      this.cameraLocked = true;
+    }
+
+    this.spawnWaveGroup(wave.spawns, Boolean(wave.skit));
 
     const crateCount = (wave.crates ?? 0) + (this.pendingRouteEffect === 'pantry_heal' ? 2 : 0);
     for (let c = 0; c < crateCount; c++) {
@@ -1050,7 +1224,14 @@ export class OfficeScene extends Phaser.Scene {
     for (let shIdx = 0; shIdx < shredCount; shIdx++) {
       const sx = (this.arenaMinX + this.arenaMaxX) * 0.5 + (shIdx === 0 ? 190 : -190);
       const sy = FLOOR_MIN_Y + 145;
-      this.spawnShredder(sx, sy);
+      this.spawnHazard('shredder', sx, sy);
+    }
+
+    const mwCount = wave.microwaves ?? 0;
+    for (let mwIdx = 0; mwIdx < mwCount; mwIdx++) {
+      const mx = (this.arenaMinX + this.arenaMaxX) * 0.5 + (mwIdx === 0 ? -210 : 210);
+      const my = FLOOR_MIN_Y + 62;
+      this.spawnHazard('microwave', mx, my);
     }
 
     if (this.pendingRouteEffect === 'elite_double') {
@@ -1100,6 +1281,9 @@ export class OfficeScene extends Phaser.Scene {
     }
     if (wave.dropStapler || (arsenalLvl >= 2 && this.startCfg.mode !== 'endless')) {
       this.spawnProp('stapler', this.arenaMaxX - 280, FLOOR_MAX_Y - 48);
+    }
+    if (wave.dropWig) {
+      this.spawnProp('wig', (this.arenaMinX + this.arenaMaxX) * 0.5 - 60, FLOOR_MIN_Y + 85);
     }
 
     const activeCutscene = wave.careerCutscene?.[this.profile.id as PlayableCharacterId] ?? wave.cutscene;
@@ -1178,6 +1362,11 @@ export class OfficeScene extends Phaser.Scene {
             aiActionTimer: 0,
             bossChargeDirX: 1,
             bossChargeDirY: 0,
+            hitsTakenInBurst: 0,
+            bugShrunkTimer: 0,
+            wigDisguiseTimer: 0,
+            squashX: 1,
+            squashY: 1,
             visual: cryVis
           };
           syncFighterVisual(this.skitCryIntern, false);
@@ -1289,6 +1478,11 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
+    if (this.clashBoss) {
+      this.updateClashQte(rawDt);
+      return;
+    }
+
     this.updatePlayer(rawDt);
     this.updateSkit(rawDt);
     this.updateAllies(rawDt);
@@ -1301,8 +1495,10 @@ export class OfficeScene extends Phaser.Scene {
     this.updateBlackPots(rawDt);
     this.updateKeycapMissiles(rawDt);
     this.updateProjectiles(enemyDt);
+    this.updateWechatBricks(enemyDt);
     this.updatePieTraps(enemyDt);
     this.updateParticles(rawDt);
+    this.updateCleaningAuntie(rawDt);
     this.updateWaveProgress();
     this.updateCamera(rawDt);
 
@@ -1351,6 +1547,7 @@ export class OfficeScene extends Phaser.Scene {
     p.animTime += dt;
     if (p.hitFlashTimer > 0) p.hitFlashTimer -= dt;
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
+    if (p.wigDisguiseTimer > 0) p.wigDisguiseTimer -= dt;
     if (p.comboWindowTimer > 0) {
       p.comboWindowTimer -= dt;
       if (p.comboWindowTimer <= 0) {
@@ -2345,6 +2542,35 @@ export class OfficeScene extends Phaser.Scene {
         : 62;
     const minDx = p.activeStrikeKind === 'whirlwind' ? -135 : p.activeStrikeKind === 'stomp' ? -68 : -52;
 
+    // Reflect falling WeChat message bricks right back at enemies!
+    for (const wb of this.wechatBricks) {
+      if (wb.reflected || wb.gz > 170) continue;
+      const dx = (wb.gx - p.gx) * p.facing;
+      const dy = Math.abs(wb.gy - p.gy);
+      if (dx >= -60 && dx <= rangeX + 35 && dy <= rangeY + 28) {
+        wb.reflected = true;
+        wb.vx = p.facing * 760;
+        wb.vz = 140;
+        wb.life = 1.6;
+        p.squashX = 1.15;
+        p.squashY = 0.88;
+        sfx.playKeyboardClack();
+        this.spawnFloatingText(wb.gx, wb.gy - 140, '⌨️ 微信语音砖块反拍！！', '#95ec69');
+      }
+    }
+
+    // Smash physical ending props in the Finale Room to choose your ending!
+    if (this.endingChoiceActive) {
+      for (const ep of this.endingProps) {
+        const dx = (ep.gx - p.gx) * p.facing;
+        const dy = Math.abs(ep.gy - p.gy);
+        if (dx >= -45 && dx <= rangeX + 30 && dy <= rangeY + 25) {
+          this.triggerEndingChoice(ep);
+          return;
+        }
+      }
+    }
+
     // Hit destructible crates in swing arc (snapshot avoids mutation crash from chain explosions!)
     for (const cr of [...this.crates]) {
       if (!this.crates.includes(cr) || p.attackHitIds.has(cr.id)) continue;
@@ -2374,6 +2600,10 @@ export class OfficeScene extends Phaser.Scene {
       const dy = Math.abs(e.gy - p.gy);
 
       if (dx >= minDx && dx <= rangeX && dy <= rangeY) {
+        if (e.state === 'boss_charge' && p.activeStrikeHeavy && !this.clashBoss) {
+          this.startClashQte(e);
+          return;
+        }
         p.attackHitIds.add(e.id);
 
         let dmg = this.profile.attackPower * this.getPlayerDamageMultiplier();
@@ -2467,6 +2697,48 @@ export class OfficeScene extends Phaser.Scene {
         ? 1 + this.getStack('boss_slayer') * 0.35
         : 1;
     let dmg = Math.max(1, Math.round(rawDmg * slayerMult));
+
+    // Shield guard frontal block mechanic (must flank behind or use fly_knee / heavy launch!)
+    const hitFromFront = Math.sign(this.player.gx - e.gx) === e.facing;
+    if (e.hasShield && hitFromFront && e.state !== 'boss_dizzy' && e.state !== 'hurt') {
+      if (launch || this.player.activeStrikeKind === 'fly_knee') {
+        e.hasShield = false;
+        sfx.playShieldBreak();
+        this.spawnFloatingText(e.gx, e.gy - 245, '💥 破盾击飞！挡牌碎了！', '#ffdf3b');
+      } else {
+        dmg = Math.max(2, Math.round(dmg * 0.28));
+        sfx.playChairClang();
+        this.spawnFloatingText(e.gx, e.gy - 220, '🛡️ 挡牌格挡！绕背或飞膝破防！', '#93c5fd');
+        e.squashX = 1.12;
+        e.squashY = 0.9;
+        e.vx = -e.facing * 60;
+        e.hp -= dmg;
+        if (e.hp > 0) return;
+      }
+    }
+
+    // Fake-beg anti-scam 2.2x critical punish!
+    if (e.state === 'boss_fake_beg') {
+      dmg = Math.round(dmg * 2.2);
+      e.state = 'hurt';
+      this.spawnFloatingText(e.gx, e.gy - 275, '👊 识破诈骗求饶！！反诈暴击 x2.2！', '#ffdf3b');
+      launch = true;
+    }
+
+    // Laozhang [BUG: 缩骨0.45x] shrink check + bonus squish damage!
+    if (e.bugShrunkTimer > 0) {
+      dmg = Math.round(dmg * 1.45);
+    } else if (
+      this.profile.id === 'laozhang' &&
+      !e.kind.startsWith('boss') &&
+      launch &&
+      e.hp > 0 &&
+      Math.random() < 0.28
+    ) {
+      e.bugShrunkTimer = 6.0;
+      this.spawnFloatingText(e.gx, e.gy - 240, '🐛 [BUG: 体型=0.45] 缩骨成功！踩扁他！', '#70e8ff');
+    }
+
     let cappedHit = false;
     if (e.kind.startsWith('boss')) {
       const cap = Math.max(60, Math.round(e.maxHp * 0.14));
@@ -2476,12 +2748,41 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
     e.hp -= dmg;
-    e.hitFlashTimer = 0.085;
+    e.hitFlashTimer = 0.055;
+    e.squashX = launch ? 1.28 : 1.18;
+    e.squashY = launch ? 0.76 : 0.84;
     if (e.hp > 0 && e.hp < e.maxHp * 0.45 && e.baseTint !== 0xff9aa4) {
       e.baseTint = 0xff9aa4;
     }
 
     this.spawnGoreBurst(e.gx, e.gy, e.gz + 100 * e.scaleFactor, launch || e.hp <= 0 || dmg >= 38);
+
+    // Boss burst anti-stunlock counter-backstep!
+    if (e.kind.startsWith('boss') && e.hp > 0 && e.state !== 'boss_dizzy' && e.state !== 'boss_jump') {
+      e.hitsTakenInBurst++;
+      if (e.hitsTakenInBurst >= 7) {
+        e.hitsTakenInBurst = 0;
+        e.state = 'boss_backstep';
+        e.stateTimer = 0.36;
+        e.vx = -e.facing * 520;
+        e.vz = 260;
+        e.gz = Math.max(e.gz, 8);
+        this.showBanter(e, '放肆！还敢连打领导？！后撤反击！', '#ff6a45', true);
+      }
+    }
+
+    // Final CEO Fake Pay-Raise Surrender at <= 15% HP!
+    if (e.kind === 'boss_pie' && !e.bossFakeBegDone && e.hp > 0 && e.hp <= e.maxHp * 0.16) {
+      e.bossFakeBegDone = true;
+      e.state = 'boss_fake_beg';
+      e.stateTimer = 2.6;
+      e.vx = 0;
+      e.vy = 0;
+      e.gz = 0;
+      this.showBanter(e, '😭 兄弟别打了！给你月薪涨8000+双休，咱停手行不行？！', '#ffdf3b', true);
+      this.callbacks.onToast('⚠️ 董事长假装跪地求饶！千万别站着发呆，冲上去补刀暴击！！');
+      return;
+    }
 
     // Armor shield break mechanic for elites & bosses!
     if (e.armor > 0 && e.hp > 0 && e.state !== 'boss_dizzy') {
@@ -2500,14 +2801,18 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
-    // Boss Pie Phase 2 Rage transition at < 50% HP!
-    if (e.kind === 'boss_pie' && !e.bossPhase2 && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+    // Phase 2 Rage transition at < 55% HP for ALL Bosses!
+    if (e.kind.startsWith('boss') && !e.bossPhase2 && e.hp > 0 && e.hp <= e.maxHp * 0.55) {
       e.bossPhase2 = true;
       sfx.playBossAlarm();
       this.cameras.main.shake(280, 0.013);
-      this.showBanter(e, '怒了！尝尝董事长特大号上市大饼暴雨！！', '#ff4b2b', true);
-      for (let t = 0; t < 3; t++) {
-        this.spawnPieTrap(this.player.gx + (t - 1) * 165, this.player.gy + (Math.random() - 0.5) * 90);
+      e.squashX = 1.35;
+      e.squashY = 0.72;
+      this.showBanter(e, '彻底怒了！！加班红温形态启动——三连狂暴冲锋！！', '#ff4b2b', true);
+      if (e.kind === 'boss_pie') {
+        for (let t = 0; t < 3; t++) {
+          this.spawnPieTrap(this.player.gx + (t - 1) * 165, this.player.gy + (Math.random() - 0.5) * 90);
+        }
       }
     }
 
@@ -2558,8 +2863,9 @@ export class OfficeScene extends Phaser.Scene {
       if (e.kind.startsWith('boss')) {
         this.bulletTimeTimer = e.kind === 'boss_pie' ? 0.9 : 0.5;
       }
-      if (e.kind === 'boss_pie' && this.startCfg.mode === 'story') {
+      if (e.kind === 'boss_pie' && (this.startCfg.mode === 'story' || this.startCfg.mode === 'hell996')) {
         // Knockout leftover minions when Final CEO falls so victory never stalls!
+        this.pendingSubWaves = [];
         this.spawnFloatingText(e.gx, e.gy - 280, '🏆 画饼董事长击破！！', '#ffdf3b');
         for (const m of this.enemies) {
           if (m !== e && m.state !== 'dead') {
@@ -2796,6 +3102,21 @@ export class OfficeScene extends Phaser.Scene {
       e.animTime += dt;
       if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
+      if (e.bugShrunkTimer > 0) {
+        e.bugShrunkTimer -= dt;
+        // Player can step straight over grounded tiny bugged grunts to stomp them once per bounce!
+        if (
+          e.hp > 0 &&
+          e.gz <= 8 &&
+          e.state !== 'juggle' &&
+          e.state !== 'thrown' &&
+          Math.abs(e.gx - p.gx) < 42 &&
+          Math.abs(e.gy - p.gy) < 28
+        ) {
+          this.applyDamageToEnemy(e, 45, true, p.facing * 220, 360);
+          this.spawnFloatingText(e.gx, e.gy - 120, '👞 踩死Bug矮人！', '#70e8ff');
+        }
+      }
 
       if (e.state === 'grabbed') {
         if (this.player.grabbedTarget !== e) {
@@ -2827,39 +3148,123 @@ export class OfficeScene extends Phaser.Scene {
         continue;
       }
 
-      // Check Paper Shredder instant-KO trap on flying/thrown/dizzy/hurt grunts!
+      // Check Arena Hazards: Shredder instant KO, Microwave popcorn stun, Cleaning Auntie wet floor slip!
       if (!e.kind.startsWith('boss') && (e.state === 'juggle' || e.state === 'thrown' || e.state === 'hurt' || e.state === 'boss_dizzy')) {
-        let shredded = false;
-        for (const sh of this.shredders) {
-          if (sh.cooldown <= 0 && Math.abs(e.gx - sh.gx) < 78 && Math.abs(e.gy - sh.gy) < 52) {
-            sh.cooldown = 0.55;
-            e.hp = 0;
-            e.armor = 0;
-            e.state = 'dead';
-            e.stateTimer = 0.28;
-            e.gx = sh.gx;
-            e.gy = sh.gy;
-            e.gz = 24;
-            this.kills++;
-            this.score += 480;
-            this.combo += 3;
-            this.maxCombo = Math.max(this.maxCombo, this.combo);
-            sfx.playCrateBreak();
-            this.cameras.main.shake(210, 0.012);
-            this.spawnGoreBurst(sh.gx, sh.gy, 60, true);
-            this.spawnKeycapParticles(sh.gx, sh.gy, 10);
-            this.spawnFloatingText(sh.gx, sh.gy - 150, '🧻 塞进碎纸机·粉碎超度！！+480', '#ff3b5c');
-            shredded = true;
-            break;
+        let hazardTriggered = false;
+        for (const hz of this.hazards) {
+          if (hz.cooldown > 0 || hz.kind === 'wet_floor') continue;
+          if (Math.abs(e.gx - hz.gx) < 78 && Math.abs(e.gy - hz.gy) < 52) {
+            hz.cooldown = 0.65;
+            if (hz.kind === 'shredder') {
+              e.hp = 0;
+              e.armor = 0;
+              e.state = 'dead';
+              e.stateTimer = 0.28;
+              e.gx = hz.gx;
+              e.gy = hz.gy;
+              e.gz = 24;
+              this.kills++;
+              this.score += 480;
+              this.combo += 3;
+              this.maxCombo = Math.max(this.maxCombo, this.combo);
+              sfx.playCrateBreak();
+              this.cameras.main.shake(210, 0.012);
+              this.spawnGoreBurst(hz.gx, hz.gy, 60, true);
+              this.spawnKeycapParticles(hz.gx, hz.gy, 10);
+              this.spawnFloatingText(hz.gx, hz.gy - 150, '🧻 塞进碎纸机·粉碎超度！！+480', '#ff3b5c');
+              hazardTriggered = true;
+              break;
+            } else if (hz.kind === 'microwave') {
+              sfx.playPickup();
+              sfx.playCrateBreak();
+              this.cameras.main.shake(180, 0.01);
+              this.spawnImpactEffect(hz.gx, hz.gy - 40, true);
+              this.applyDamageToEnemy(e, 95, true, -p.facing * 260, 480);
+              this.spawnFloatingText(hz.gx, hz.gy - 145, '🍿 叮！塞进微波炉烫熟弹飞！！', '#fb923c');
+              hazardTriggered = true;
+              break;
+            }
           }
         }
-        if (shredded) {
+        if (hazardTriggered) {
           syncFighterVisual(e, false);
           continue;
         }
       }
 
-      if (e.state === 'juggle' || e.state === 'thrown' || e.gz > 0) {
+      // Wet floor slip trap for running grunts & charging Bosses!
+      if ((e.state === 'move' || e.state === 'boss_charge') && e.gz <= 0) {
+        for (const hz of this.hazards) {
+          if (hz.kind === 'wet_floor' && hz.cooldown <= 0 && Math.abs(e.gx - hz.gx) < 62 && Math.abs(e.gy - hz.gy) < 28) {
+            hz.cooldown = 1.6;
+            sfx.playSwing(false);
+            e.state = e.kind.startsWith('boss') ? 'boss_dizzy' : 'juggle';
+            e.stateTimer = e.kind.startsWith('boss') ? 2.4 : 0.9;
+            e.vz = e.kind.startsWith('boss') ? 0 : 320;
+            e.vx = (Math.random() - 0.5) * 160;
+            e.squashX = 1.32;
+            e.squashY = 0.72;
+            this.showBanter(e, '哎呀妈呀！地板好滑劈叉了！！', '#70e8ff', true);
+            break;
+          }
+        }
+      }
+
+      if (e.state === 'boss_jump') {
+        e.gx += e.vx * dt;
+        e.gy += e.vy * dt;
+        e.gz += e.vz * dt;
+        e.vz -= GRAVITY * 0.9 * dt;
+        const tx = e.bossJumpTargetX ?? e.gx;
+        const ty = e.bossJumpTargetY ?? e.gy;
+        this.bossWarningGraphics.fillStyle(0xff2b4e, 0.25);
+        this.bossWarningGraphics.fillEllipse(tx, ty, 240, 96);
+        this.bossWarningGraphics.lineStyle(4, 0xffdf3b, 0.9);
+        this.bossWarningGraphics.strokeEllipse(tx, ty, 240, 96);
+        if (e.gz <= 0) {
+          e.gz = 0;
+          e.vz = 0;
+          e.vx = 0;
+          e.vy = 0;
+          e.squashX = 1.38;
+          e.squashY = 0.72;
+          sfx.playHit(true, 6, false);
+          this.cameras.main.shake(320, 0.018);
+          this.spawnImpactEffect(e.gx, e.gy - 25, true);
+          this.spawnFloatingText(e.gx, e.gy - 240, '💥 泰山压顶！！', '#ff4b2b');
+          if (Math.hypot(p.gx - e.gx, (p.gy - e.gy) * 1.5) <= 145 && p.invulnTimer <= 0) {
+            this.damagePlayer(24, p.gx >= e.gx ? 260 : -260);
+          }
+          e.state = 'idle';
+          e.aiCooldown = e.bossPhase2 ? 0.9 : 1.45;
+        }
+      } else if (e.state === 'boss_backstep') {
+        e.stateTimer -= dt;
+        e.gx += e.vx * dt;
+        e.gz = Math.max(0, e.gz + e.vz * dt);
+        e.vz -= GRAVITY * dt;
+        if (e.stateTimer <= 0 || e.gz <= 0) {
+          e.gz = 0;
+          e.vz = 0;
+          e.vx = 0;
+          e.state = 'idle';
+          e.aiCooldown = 0.45;
+        }
+      } else if (e.state === 'boss_fake_beg') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) {
+          e.state = 'idle';
+          e.squashX = 1.25;
+          e.squashY = 0.82;
+          if (Math.abs(e.gx - p.gx) < 155 && Math.abs(e.gy - p.gy) < 62) {
+            this.showBanter(e, '😂 哈哈哈真信老板画的饼？！吃我一闷棍！', '#ff4b2b', true);
+            this.damagePlayer(26, -e.facing * 320);
+          } else {
+            this.showBanter(e, '切，竟然没骗到你！', '#ffdf6b', true);
+          }
+          e.aiCooldown = 0.8;
+        }
+      } else if (e.state === 'juggle' || e.state === 'thrown' || e.gz > 0) {
         e.gx += e.vx * dt;
         e.gy += e.vy * dt;
         e.gz += e.vz * dt;
@@ -2951,14 +3356,25 @@ export class OfficeScene extends Phaser.Scene {
         if (hitWall || e.stateTimer <= 0) {
           if (hitWall) {
             this.cameras.main.shake(180, 0.01);
+            e.bossDashLeft = 0;
             e.state = 'boss_dizzy';
             e.stateTimer = 2.2;
             e.vx = 0;
             this.showBanter(e, '哎哟！撞墙眩晕了！趁现在抓他！', '#24d2ff', true);
+          } else if ((e.bossDashLeft ?? 0) > 0) {
+            // Phase 2 Multi-Drift Combo Dash!!
+            e.bossDashLeft!--;
+            e.bossChargeDirX = p.gx >= e.gx ? 1 : -1;
+            e.facing = e.bossChargeDirX as 1 | -1;
+            e.gy = Phaser.Math.Linear(e.gy, p.gy, 0.65);
+            e.vx = e.bossChargeDirX * 760;
+            e.stateTimer = 0.52;
+            e.attackHitIds.clear();
+            this.showBanter(e, '还没完！看我回手再漂移！！', '#ff4b2b', true);
           } else {
             e.state = 'idle';
             e.vx = 0;
-            e.aiCooldown = 1.2;
+            e.aiCooldown = 1.05;
           }
         }
       } else if (e.state === 'attack') {
@@ -2992,6 +3408,18 @@ export class OfficeScene extends Phaser.Scene {
   private runEnemyAI(e: Fighter, slotIndex: number, dt: number): void {
     const p = this.player;
     e.aiCooldown -= dt;
+
+    // Boss Wig disguise fools regular grunts into bowing!
+    if (p.wigDisguiseTimer > 0 && !e.kind.startsWith('boss')) {
+      e.state = 'idle';
+      e.vx = 0;
+      e.vy = 0;
+      e.facing = p.gx >= e.gx ? 1 : -1;
+      if (Math.random() < 0.015) {
+        this.showBanter(e, '🫡 王总好！！您先请！我不敢打！', '#ffdf3b');
+      }
+      return;
+    }
 
     // Give each enemy an individualized wide flank slot around the player so they encircle cleanly!
     const flankSide = slotIndex % 2 === 0 ? 1 : -1;
@@ -3034,34 +3462,79 @@ export class OfficeScene extends Phaser.Scene {
 
     if (e.kind.startsWith('boss') && e.aiCooldown <= 0) {
       const roll = Math.random();
-      if (roll < 0.42 && Math.abs(dxToPlayer) > 130) {
+      // 1. Dynamic Leap Ground-Slam!
+      if (roll < 0.28) {
+        e.state = 'boss_jump';
+        e.bossJumpTargetX = Phaser.Math.Clamp(p.gx, this.arenaMinX + 70, this.arenaMaxX - 70);
+        e.bossJumpTargetY = Phaser.Math.Clamp(p.gy, FLOOR_MIN_Y + 25, FLOOR_MAX_Y - 25);
+        const flightTime = 1.05;
+        e.vx = (e.bossJumpTargetX - e.gx) / flightTime;
+        e.vy = (e.bossJumpTargetY - e.gy) / flightTime;
+        e.vz = 0.5 * GRAVITY * 0.9 * flightTime;
+        e.gz = 10;
+        e.squashX = 0.84;
+        e.squashY = 1.24;
+        sfx.playSwing(true);
+        this.showBanter(e, '💢 从天而降泰山压顶！！我看你往哪躲！', '#ff4b2b', true);
+        return;
+      }
+      // 2. Windup Drift Charge (chains up to 2 extra drifts in Phase 2!)
+      if (roll < 0.56 && Math.abs(dxToPlayer) > 110) {
         e.state = 'boss_windup';
-        e.stateTimer = 0.85;
+        e.stateTimer = 0.78;
         e.bossChargeDirX = e.facing;
-        e.gy = Phaser.Math.Linear(e.gy, p.gy, 0.5);
+        e.bossDashLeft = e.bossPhase2 ? 2 : 0;
+        e.gy = Phaser.Math.Linear(e.gy, p.gy, 0.55);
         this.showBanter(
           e,
-          e.kind === 'boss_hr' ? '全勤扣除冲锋！！' : '看我的霸总漂移！！',
+          e.kind === 'boss_hr'
+            ? '⚡ 平衡车鬼畜冲锋！！'
+            : e.kind === 'boss_pm'
+              ? '📋 需求免责暴走冲撞！！'
+              : e.kind === 'boss_cto'
+                ? '💻 服务器过载狂飙！！'
+                : '🔥 霸总漂移冲锋！！',
           '#ffdf6b',
           true
         );
         return;
-      } else if (roll < 0.72) {
+      }
+      // 3. Boss Tosses Nearby Minion as Meatball Projectile!
+      const sacrifice = this.enemies.find(
+        (m) => m !== e && !m.kind.startsWith('boss') && m.state !== 'dead' && m.state !== 'grabbed' && Math.abs(m.gx - e.gx) < 180
+      );
+      if (roll < 0.74 && sacrifice) {
+        sacrifice.state = 'thrown';
+        sacrifice.gx = e.gx + e.facing * 45;
+        sacrifice.gy = p.gy;
+        sacrifice.gz = 90;
+        sacrifice.vx = e.facing * 640;
+        sacrifice.vz = 260;
+        this.showBanter(e, `🏃 ${sacrifice.name}快去帮老板挡一拳！！`, '#ffcc33', true);
+        e.aiCooldown = 1.3;
+        return;
+      }
+      // 4. Ranged / Trap Signature Attacks per Boss!
+      if (roll < 0.9) {
         if (e.kind === 'boss_hr') {
-          this.spawnPaperProjectile(e.gx + e.facing * 50, e.gy, e.facing * 430, 12, true);
+          this.spawnPaperProjectile(e.gx + e.facing * 50, e.gy, e.facing * 440, 12, true);
           this.showBanter(e, '给你发张迟到扣款单！', '#ffdf6b', true);
+        } else if (e.kind === 'boss_pm' || e.kind === 'boss_cto') {
+          this.spawnWechatBrick();
+          this.spawnPaperProjectile(e.gx + e.facing * 50, e.gy, e.facing * 420, 11, false);
+          this.showBanter(e, e.kind === 'boss_pm' ? '再微调第20版！接消息！' : '上线全靠重构！接砖块！', '#95ec69', true);
         } else {
           this.spawnPieTrap(p.gx, p.gy);
           this.spawnPieTrap(p.gx + (Math.random() - 0.5) * 190, p.gy + (Math.random() - 0.5) * 80);
           this.showBanter(e, '年底双薪大饼接好了！', '#ffdf6b', true);
         }
-        e.aiCooldown = e.bossPhase2 ? 1.05 : 1.6;
+        e.aiCooldown = e.bossPhase2 ? 0.95 : 1.45;
         return;
       } else if (e.hp < e.maxHp * 0.65 && this.enemies.length < 6) {
         this.spawnEnemy('intern', this.arenaMinX + 70, p.gy);
         this.spawnEnemy('intern', this.arenaMaxX - 70, p.gy);
         this.showBanter(e, '实习生呢？快出来加班挡一下！', '#ffdf6b', true);
-        e.aiCooldown = e.bossPhase2 ? 2.1 : 2.6;
+        e.aiCooldown = e.bossPhase2 ? 1.9 : 2.4;
         return;
       }
     }
@@ -3099,7 +3572,9 @@ export class OfficeScene extends Phaser.Scene {
 
     const dmg = Math.round(rawDmg);
     p.hp = Math.max(0, p.hp - dmg);
-    p.hitFlashTimer = 0.12;
+    p.hitFlashTimer = 0.055;
+    p.squashX = 1.22;
+    p.squashY = 0.8;
     p.invulnTimer = 0.45;
     p.state = 'hurt';
     p.stateTimer = 0.2;
@@ -3289,6 +3764,17 @@ export class OfficeScene extends Phaser.Scene {
           this.props.splice(i, 1);
           continue;
         }
+      } else if (pr.kind === 'wig') {
+        if (Math.abs(pr.gx - p.gx) < 82 && Math.abs(pr.gy - p.gy) < 58) {
+          p.wigDisguiseTimer = 6.5;
+          sfx.playPickup();
+          this.spawnFloatingText(p.gx, p.gy - 235, '👑 戴上老总假发！小弟不敢打你 6.5 秒！', '#ffdf3b');
+          this.callbacks.onToast('👑 伪装生效！小弟全部立正喊“王总好”，趁机绕背蓄力砸吧！');
+          pr.sprite.destroy();
+          pr.shadow.destroy();
+          this.props.splice(i, 1);
+          continue;
+        }
       }
 
       pr.sprite.setPosition(pr.gx, pr.gy - 26 - pr.gz).setDepth(pr.gy);
@@ -3297,9 +3783,19 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private updateWaveProgress(): void {
-    if (this.victoryTriggering) return;
+    if (this.victoryTriggering || this.endingChoiceActive) return;
+    const campaignWaves = getCampaignWaves(this.profile.id);
     if (this.waveActive) {
       const aliveCount = this.enemies.filter((e) => e.state !== 'dead').length;
+      if (this.pendingSubWaves.length > 0 && aliveCount <= 1 && !this.skitMode) {
+        const nextBatch = this.pendingSubWaves.shift();
+        if (nextBatch) {
+          sfx.playTelegraphAlert();
+          this.callbacks.onToast('🚨 叮！电梯门开了，增援同事冲过来了！！');
+          this.spawnWaveGroup(nextBatch, false);
+          return;
+        }
+      }
       if (aliveCount === 0) {
         this.waveActive = false;
 
@@ -3312,27 +3808,27 @@ export class OfficeScene extends Phaser.Scene {
         }
 
         if (this.startCfg.mode === 'story' || this.startCfg.mode === 'hell996') {
-          const clearedWave = STORY_WAVES[this.currentWaveIdx];
+          const clearedWave = campaignWaves[this.currentWaveIdx];
           this.currentWaveIdx++;
-          if (this.currentWaveIdx >= STORY_WAVES.length) {
+          if (this.currentWaveIdx >= campaignWaves.length) {
             this.victoryTriggering = true;
-            this.callbacks.onToast('🏆 终极 Boss 击破！准备接收全额 N+1！！');
-            this.time.delayedCall(900, () => {
+            this.callbacks.onToast('🏆 终极 Boss 击破！准备选择你的下班大结局！！');
+            this.time.delayedCall(800, () => {
               const victoryLines =
                 clearedWave?.careerCutscene?.[this.profile.id as PlayableCharacterId] ?? clearedWave?.victoryCutscene;
               if (victoryLines?.length) {
                 this.pausedForDialog = true;
                 this.callbacks.onRequestDialog(victoryLines, () => {
                   this.pausedForDialog = false;
-                  this.finishRun(true);
+                  this.spawnEndingChoiceRoom();
                 });
               } else {
-                this.finishRun(true);
+                this.spawnEndingChoiceRoom();
               }
             });
             return;
           }
-          const nextWave = STORY_WAVES[this.currentWaveIdx];
+          const nextWave = campaignWaves[this.currentWaveIdx];
           const proceedToNextStage = () => {
             if (nextWave && nextWave.biome !== this.currentBiome) {
               this.switchBiome(nextWave.biome, true, () => {
@@ -3371,7 +3867,7 @@ export class OfficeScene extends Phaser.Scene {
         }
       }
     } else if (this.startCfg.mode === 'story' || this.startCfg.mode === 'hell996') {
-      const nextWave = STORY_WAVES[this.currentWaveIdx];
+      const nextWave = campaignWaves[this.currentWaveIdx];
       if (nextWave && this.player.gx >= nextWave.triggerX) {
         this.startWave(nextWave);
       }
@@ -3751,9 +4247,10 @@ export class OfficeScene extends Phaser.Scene {
     this.runFinished = true;
     this.pushHud(true);
 
+    const campaignLen = getCampaignWaves(this.profile.id).length;
     const isCampaign = this.startCfg.mode === 'story' || this.startCfg.mode === 'hell996';
     const waveReached = isCampaign
-      ? Math.min(STORY_WAVES.length, this.currentWaveIdx + 1)
+      ? Math.min(campaignLen, this.currentWaveIdx + 1)
       : this.currentWaveIdx + 1;
 
     const bountyLvl = this.metaSave?.levels?.meta_bounty ?? 0;
@@ -3794,7 +4291,9 @@ export class OfficeScene extends Phaser.Scene {
       waveReached,
       upgrades: [...this.pickedUpgradeNames],
       coinsEarned,
-      newTrophies
+      newTrophies,
+      endingTitle: this.chosenEndingTitle,
+      endingDesc: this.chosenEndingDesc
     });
   }
 
@@ -3845,9 +4344,19 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private updateSkit(dt: number): void {
-    for (const sh of this.shredders) {
-      if (sh.cooldown > 0) sh.cooldown -= dt;
-      sh.sprite.setScale(sh.cooldown > 0 ? 1.08 : 1.02);
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const hz = this.hazards[i];
+      if (hz.cooldown > 0) hz.cooldown -= dt;
+      if (hz.kind === 'wet_floor') {
+        hz.life = (hz.life ?? 8) - dt;
+        hz.sprite.setAlpha(Math.min(0.85, (hz.life ?? 0) * 0.4));
+        if ((hz.life ?? 0) <= 0) {
+          hz.sprite.destroy();
+          this.hazards.splice(i, 1);
+        }
+      } else {
+        hz.sprite.setScale(hz.cooldown > 0 ? 1.08 : 1.02);
+      }
     }
     if (!this.skitMode || !this.skitTargetEnemy) return;
     this.skitBoastTimer -= dt;
@@ -3929,7 +4438,7 @@ export class OfficeScene extends Phaser.Scene {
         ally.stateTimer = 0.24;
         ally.vx = 0;
         ally.vy = 0;
-        const dmg = 16 + allyLvl * 7;
+        const dmg = 10 + allyLvl * 4;
         this.applyDamageToEnemy(target, dmg, false, ally.facing * 120, 0);
       } else if (Math.abs(dx) > 18 || Math.abs(dy) > 14) {
         ally.state = 'move';
@@ -3968,5 +4477,210 @@ export class OfficeScene extends Phaser.Scene {
         this.awakenedZones.splice(i, 1);
       }
     }
+  }
+
+  private startClashQte(boss: Fighter): void {
+    this.clashBoss = boss;
+    this.clashTimer = 1.65;
+    this.clashScore = 46;
+    this.player.state = 'clash';
+    boss.state = 'clash';
+    this.player.facing = boss.gx >= this.player.gx ? 1 : -1;
+    boss.facing = (-this.player.facing) as 1 | -1;
+    sfx.playBossAlarm();
+    this.cameras.main.shake(220, 0.01);
+    this.clashUiText = this.add
+      .text(VIRTUAL_W * 0.5, 195, '⚔️ 顶牛角力！！狂按 J / 攻击键顶翻领导！！', {
+        fontSize: '30px',
+        fontStyle: 'bold',
+        color: '#ffdf3b',
+        stroke: '#111',
+        strokeThickness: 8
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(2600);
+  }
+
+  private updateClashQte(dt: number): void {
+    const boss = this.clashBoss;
+    if (!boss) return;
+    const snap = this.inputMgr.consume();
+    this.clashTimer -= dt;
+    this.clashScore -= dt * 24;
+    if (snap.lightJustPressed || snap.heavyJustPressed) {
+      this.clashScore += 14;
+      this.player.squashX = 1.15;
+      this.player.squashY = 0.88;
+      sfx.playHit(false, 5, false);
+      this.cameras.main.shake(60, 0.006);
+    }
+    this.player.animTime += dt;
+    boss.animTime += dt;
+    syncFighterVisual(this.player, this.rageTimer > 0);
+    syncFighterVisual(boss, false);
+    this.clashUiText?.setScale(1 + Math.sin(this.player.animTime * 22) * 0.06);
+
+    if (this.clashScore >= 100 || this.clashTimer <= 0) {
+      const won = this.clashScore >= 58;
+      this.clashUiText?.destroy();
+      this.clashUiText = undefined;
+      this.clashBoss = null;
+      this.player.state = 'idle';
+      if (won) {
+        sfx.playShieldBreak();
+        this.cameras.main.flash(180, 255, 225, 95);
+        this.applyDamageToEnemy(boss, 180, true, this.player.facing * 420, 0);
+        boss.armor = 0;
+        boss.state = 'boss_dizzy';
+        boss.stateTimer = 3.2;
+        this.showBanter(boss, '不可能！区区打工人怎么力气这么大？！', '#24d2ff', true);
+      } else {
+        this.damagePlayer(22, -this.player.facing * 260);
+        boss.state = 'idle';
+        boss.aiCooldown = 0.8;
+      }
+    }
+  }
+
+  private spawnWechatBrick(): void {
+    const bx = Phaser.Math.Clamp(this.player.gx + (Math.random() - 0.5) * 420, this.arenaMinX + 70, this.arenaMaxX - 70);
+    const by = Phaser.Math.Clamp(this.player.gy + (Math.random() - 0.5) * 90, FLOOR_MIN_Y + 25, FLOOR_MAX_Y - 25);
+    const gz = 420;
+    const shadow = this.add.image(bx, by, 'tex_shadow').setScale(0.75).setDepth(by - 2);
+    const sprite = this.add.image(bx, by - gz, 'fx_wechat_brick').setDepth(2250);
+    this.wechatBricks.push({ sprite, shadow, gx: bx, gy: by, gz, vx: 0, vz: -110, reflected: false, life: 3.0, hitIds: new Set() });
+  }
+
+  private updateWechatBricks(dt: number): void {
+    if (this.wechatRainTimer > 0 && this.waveActive && !this.skitMode) {
+      this.wechatRainTimer -= dt;
+      if (this.wechatRainTimer <= 0) {
+        this.wechatRainTimer = 3.4;
+        this.spawnWechatBrick();
+      }
+    }
+    const p = this.player;
+    for (let i = this.wechatBricks.length - 1; i >= 0; i--) {
+      const wb = this.wechatBricks[i];
+      wb.life -= dt;
+      if (wb.reflected) {
+        wb.gx += wb.vx * dt;
+        wb.gz = Math.max(40, wb.gz + wb.vz * dt);
+        wb.vz -= GRAVITY * 0.4 * dt;
+        wb.sprite.setRotation(wb.sprite.rotation + dt * 14);
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || wb.hitIds.has(e.id)) continue;
+          if (Math.abs(e.gx - wb.gx) < 72 && Math.abs(e.gy - wb.gy) < 48) {
+            wb.hitIds.add(e.id);
+            this.applyDamageToEnemy(e, 95, true, Math.sign(wb.vx) * 320, 420);
+            this.spawnFloatingText(e.gx, e.gy - 225, '绿泡泡拍脸暴击！', '#95ec69');
+          }
+        }
+      } else {
+        wb.vz -= GRAVITY * 0.42 * dt;
+        wb.gz += wb.vz * dt;
+        if (wb.gz <= 0) {
+          wb.gz = 0;
+          if (Math.abs(p.gx - wb.gx) < 62 && Math.abs(p.gy - wb.gy) < 34 && p.invulnTimer <= 0) {
+            this.damagePlayer(14, (p.gx >= wb.gx ? 1 : -1) * 140);
+          }
+          this.spawnImpactEffect(wb.gx, wb.gy - 20, false);
+          wb.life = 0;
+        }
+      }
+      wb.sprite.setPosition(wb.gx, wb.gy - wb.gz).setDepth(wb.gy + 10);
+      wb.shadow.setPosition(wb.gx, wb.gy);
+      if (wb.life <= 0 || wb.gx < this.arenaMinX || wb.gx > this.arenaMaxX) {
+        wb.sprite.destroy();
+        wb.shadow.destroy();
+        this.wechatBricks.splice(i, 1);
+      }
+    }
+  }
+
+  private updateCleaningAuntie(dt: number): void {
+    if (!this.waveActive || this.skitMode || this.endingChoiceActive) return;
+    this.auntieTimer -= dt;
+    if (this.auntieTimer <= 0) {
+      this.auntieTimer = 15 + Math.random() * 6;
+      const sx = (this.arenaMinX + this.arenaMaxX) * 0.5 + (Math.random() - 0.5) * 420;
+      const sy = FLOOR_MIN_Y + 45 + Math.random() * 120;
+      this.spawnHazard('wet_floor', sx, sy);
+      // Mop away up to 3 old blood splatters nearby for authentic auntie immersion!
+      for (let d = this.floorDecals.length - 1; d >= 0 && d >= this.floorDecals.length - 3; d--) {
+        this.floorDecals[d]?.destroy();
+        this.floorDecals.pop();
+      }
+      this.callbacks.onToast('🧹 保洁阿姨路过拖了个地：小心地滑！引 Boss 踩上去让他劈叉！');
+    }
+  }
+
+  private spawnEndingChoiceRoom(): void {
+    this.endingChoiceActive = true;
+    this.victoryTriggering = false;
+    this.cameraLocked = true;
+    this.goIndicator.setVisible(false);
+    const cx = (this.arenaMinX + this.arenaMaxX) * 0.5;
+    const options: Array<{ key: EndingProp['key']; tex: string; gx: number; title: string; desc: string; bonusCoins: number }> = [
+      {
+        key: 'chair',
+        tex: 'prop_end_chair',
+        gx: cx - 250,
+        title: '🏖️ 结局 A：砸碎老板椅·海边躺平',
+        desc: '带着全额 N+1 买下海景躺椅，老板微信已全部拉黑！',
+        bonusCoins: 100
+      },
+      {
+        key: 'safe',
+        tex: 'prop_end_safe',
+        gx: cx,
+        title: '👑 结局 B：撬爆金库·新任狂暴总裁',
+        desc: '反客为主收编公司资产，轮到前领导给你交每小时周报！',
+        bonusCoins: 180
+      },
+      {
+        key: 'breaker',
+        tex: 'prop_end_breaker',
+        gx: cx + 250,
+        title: '⚡ 结局 C：拉断总电闸·全员放假一年',
+        desc: '服务器物理格式化的同时全司断电，放飞所有牛马同事！',
+        bonusCoins: 140
+      }
+    ];
+    for (const o of options) {
+      const sprite = this.add.image(o.gx, 560, o.tex).setScale(1.18).setDepth(565);
+      const label = this.add
+        .text(o.gx, 470, o.title.replace(/^.+：/, '👊 打爆：'), {
+          fontSize: '18px',
+          fontStyle: 'bold',
+          color: '#ffdf3b',
+          stroke: '#111',
+          strokeThickness: 5
+        })
+        .setOrigin(0.5)
+        .setDepth(2100);
+      this.endingProps.push({ ...o, sprite, label, gy: 585 });
+    }
+    this.callbacks.onToast('🎉 终极大结局时刻！走过去一拳打爆你想要的结局目标！！');
+  }
+
+  private triggerEndingChoice(ep: EndingProp): void {
+    this.endingChoiceActive = false;
+    this.victoryTriggering = true;
+    this.runBonusCoins += ep.bonusCoins;
+    this.chosenEndingTitle = ep.title;
+    this.chosenEndingDesc = ep.desc;
+    sfx.playShieldBreak();
+    this.cameras.main.flash(220, 255, 225, 95);
+    this.cameras.main.shake(300, 0.015);
+    this.spawnImpactEffect(ep.gx, ep.gy - 35, true);
+    this.spawnFloatingText(ep.gx, ep.gy - 130, `💥 ${ep.title} (+${ep.bonusCoins}💰)`, '#ffdf3b');
+    for (const item of this.endingProps) {
+      item.sprite.destroy();
+      item.label.destroy();
+    }
+    this.endingProps = [];
+    this.time.delayedCall(650, () => this.finishRun(true));
   }
 }

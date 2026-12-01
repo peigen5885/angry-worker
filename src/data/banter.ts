@@ -64,5 +64,7 @@ export const PLAYER_RAGE_LINES: string[] = [
 
 export const BOSS_INTRO_LINES = {
   boss_hr: '「坐牢还有减刑，上班只有加班！迟到 1 秒也是全勤归零，把N+1憋回去！」',
+  boss_pm: '「老张，这页面不够“五彩斑斓的黑”！看我甩飞需求挡牌砸死你！」',
+  boss_cto: '「居然敢砸服务器机房？！看我全栈重构把你优化出名单！！」',
   boss_pie: '「年轻人不要只盯着工资！看我十年上市期权大饼——接招吧，炸翻全场！！」'
 };

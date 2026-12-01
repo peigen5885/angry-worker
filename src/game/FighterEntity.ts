@@ -15,7 +15,11 @@ export type FighterState =
   | 'thrown'
   | 'boss_windup'
   | 'boss_charge'
+  | 'boss_jump'
+  | 'boss_backstep'
+  | 'boss_fake_beg'
   | 'boss_dizzy'
+  | 'clash'
   | 'dead';
 
 export interface FighterRigConfig {
@@ -44,6 +48,8 @@ export interface FighterVisual {
   extinguisherSprite: Phaser.GameObjects.Image;
   golfSprite: Phaser.GameObjects.Image;
   staplerSprite: Phaser.GameObjects.Image;
+  shieldSprite?: Phaser.GameObjects.Image;
+  wigSprite: Phaser.GameObjects.Image;
   dizzyBadge: Phaser.GameObjects.Text;
   telegraphBadge: Phaser.GameObjects.Text;
   lungeSprite?: Phaser.GameObjects.Image;
@@ -123,6 +129,16 @@ export interface Fighter {
   aiActionTimer: number;
   bossChargeDirX: number;
   bossChargeDirY: number;
+  hitsTakenInBurst: number;
+  bossFakeBegDone?: boolean;
+  bossDashLeft?: number;
+  bossJumpTargetX?: number;
+  bossJumpTargetY?: number;
+  hasShield?: boolean;
+  bugShrunkTimer: number;
+  wigDisguiseTimer: number;
+  squashX: number;
+  squashY: number;
 
   visual: FighterVisual;
 }
@@ -137,6 +153,7 @@ export function createFighterVisual(
     label?: string;
     isBoss?: boolean;
     isAlly?: boolean;
+    hasShield?: boolean;
     baseTint?: number | null;
   }
 ): FighterVisual {
@@ -231,6 +248,20 @@ export function createFighterVisual(
     .setScale(0.92)
     .setVisible(false);
 
+  let shieldSprite: Phaser.GameObjects.Image | undefined;
+  if (opts.hasShield) {
+    shieldSprite = scene.add
+      .image(42, -124, 'prop_shield')
+      .setOrigin(0.5, 0.5)
+      .setScale(1.0);
+  }
+
+  const wigSprite = scene.add
+    .image(6, -198, 'prop_wig')
+    .setOrigin(0.5, 0.7)
+    .setScale(0.95)
+    .setVisible(false);
+
   let lungeSprite: Phaser.GameObjects.Image | undefined;
   if (opts.rig.lungePoseTex) {
     const tex = scene.textures.exists(opts.rig.lungePoseTex) ? opts.rig.lungePoseTex : 'fx_giant_fist';
@@ -248,6 +279,7 @@ export function createFighterVisual(
     legFront,
     torso,
     head,
+    wigSprite,
     armFront,
     chairSprite,
     extinguisherSprite,
@@ -256,6 +288,7 @@ export function createFighterVisual(
     dizzyBadge,
     telegraphBadge
   ]);
+  if (shieldSprite) rigContainer.add(shieldSprite);
   if (weapon) rigContainer.add(weapon);
 
   body.add([aura, rigContainer]);
@@ -310,6 +343,8 @@ export function createFighterVisual(
     extinguisherSprite,
     golfSprite,
     staplerSprite,
+    shieldSprite,
+    wigSprite,
     dizzyBadge,
     telegraphBadge,
     lungeSprite,
@@ -336,12 +371,14 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
 
   // Swap head expression (normal vs rage vs dizzy hurt)
   const isHurtPose =
+    f.hitFlashTimer > 0 ||
     f.state === 'hurt' ||
     f.state === 'juggle' ||
     f.state === 'downed' ||
     f.state === 'thrown' ||
     f.state === 'grabbed' ||
     f.state === 'boss_dizzy' ||
+    f.state === 'boss_fake_beg' ||
     f.state === 'dead';
 
   const targetHead = (
@@ -356,13 +393,18 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     v.head.setFrame(targetHead);
   }
   v.dizzyBadge.setVisible(
-    f.state === 'grabbed' || f.state === 'juggle' || f.state === 'boss_dizzy' || f.state === 'thrown'
+    f.state === 'grabbed' ||
+      f.state === 'juggle' ||
+      f.state === 'boss_dizzy' ||
+      f.state === 'thrown' ||
+      f.state === 'boss_fake_beg'
   );
   if (v.dizzyBadge.visible) {
+    v.dizzyBadge.setText(f.state === 'boss_fake_beg' ? '😭🙏' : '💫');
     v.dizzyBadge.setPosition(8 + Math.sin(f.animTime * 11) * 14, -248 + Math.cos(f.animTime * 11) * 4);
   }
 
-  v.telegraphBadge.setVisible(f.state === 'windup' || f.state === 'boss_windup');
+  v.telegraphBadge.setVisible(f.state === 'windup' || f.state === 'boss_windup' || f.state === 'boss_jump');
   if (v.telegraphBadge.visible) {
     const pulse = 1 + Math.sin(f.animTime * 28) * 0.16;
     v.telegraphBadge.setScale(pulse).setPosition(4, -276);
@@ -391,15 +433,17 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     v.lungeSprite.setVisible(useLungePose);
   }
 
-  // Hit white flash across all rig sprites
+  // Crisp comic hit recoil tint (never turns entire silhouette into blinding solid white!)
   const parts: Phaser.GameObjects.Image[] = [v.armBack, v.legBack, v.legFront, v.torso, v.head, v.armFront];
   if (v.lungeSprite) parts.push(v.lungeSprite);
 
   for (const part of parts) {
     if (f.hitFlashTimer > 0) {
-      part.setTintFill(0xffffff);
+      part.setTint(0xff5263);
     } else if (f.slowTimer > 0) {
       part.setTint(0x90e8ff);
+    } else if (f.bossPhase2) {
+      part.setTint(0xffb8bd);
     } else if (f.baseTint) {
       part.setTint(f.baseTint);
     } else {
@@ -429,12 +473,20 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     }
   }
 
-  // Reset articulated joint defaults
+  // Reset articulated joint defaults + elastic cartoon squash & stretch
   const bw = f.rig.bodyWidthScale ?? 1.0;
   let liftY = -f.gz;
   let bodyAngle = 0;
-  let scaleX = f.facing * f.scaleFactor;
-  let scaleY = f.scaleFactor;
+  const effScale = f.scaleFactor * (f.bugShrunkTimer > 0 ? 0.45 : f.bossPhase2 ? 1.15 : 1);
+  f.squashX = Phaser.Math.Linear(f.squashX, 1, 0.22);
+  f.squashY = Phaser.Math.Linear(f.squashY, 1, 0.22);
+  let scaleX = f.facing * effScale * f.squashX;
+  let scaleY = effScale * f.squashY;
+
+  v.wigSprite.setVisible(f.wigDisguiseTimer > 0);
+  if (v.shieldSprite) {
+    v.shieldSprite.setVisible(Boolean(f.hasShield && f.state !== 'downed' && f.state !== 'dead'));
+  }
 
   v.armBack.setAngle(-6).setPosition(30 * bw, -146).setScale(0.90);
   v.legBack.setAngle(0).setPosition(-10, -96);
@@ -479,9 +531,42 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     }
   } else if (f.state === 'windup' || f.state === 'boss_windup') {
     bodyAngle = -14;
+    scaleX *= 1.1;
+    scaleY *= 0.88;
     v.torso.setAngle(-16);
     v.armFront.setPosition(6 * bw, -142).setAngle(64);
     v.armBack.setAngle(-30);
+  } else if (f.state === 'boss_jump') {
+    bodyAngle = f.vz >= 0 ? -8 : 14;
+    scaleX *= 0.88;
+    scaleY *= 1.16;
+    v.torso.setAngle(12);
+    v.legFront.setAngle(-38);
+    v.legBack.setAngle(38);
+    v.armFront.setPosition(34 * bw, -168).setAngle(-95).setScale(1.25);
+    v.armBack.setPosition(24 * bw, -165).setAngle(-80).setScale(1.2);
+  } else if (f.state === 'boss_backstep') {
+    bodyAngle = -20;
+    scaleX *= 0.94;
+    scaleY *= 1.08;
+    v.legFront.setAngle(35);
+    v.legBack.setAngle(-30);
+    v.armFront.setAngle(32);
+  } else if (f.state === 'boss_fake_beg') {
+    liftY = 26;
+    scaleY *= 0.86;
+    scaleX *= 1.08;
+    bodyAngle = 12 + Math.sin(f.animTime * 16) * 4;
+    v.armFront.setPosition(34 * bw, -152).setAngle(-70 + Math.sin(f.animTime * 22) * 14);
+    v.armBack.setPosition(28 * bw, -150).setAngle(-62);
+  } else if (f.state === 'clash') {
+    const tremor = Math.sin(f.animTime * 48) * 3;
+    bodyAngle = 16;
+    v.torso.setAngle(20);
+    v.armFront.setPosition((46 + tremor) * bw, -138).setAngle(-32).setScale(1.38);
+    v.armBack.setPosition((38 - tremor) * bw, -136).setAngle(-22).setScale(1.25);
+    v.legFront.setAngle(-28);
+    v.legBack.setAngle(34);
   } else if (f.state === 'attack') {
     if (f.activeStrikeKind === 'execute') {
       const flurry = Math.sin(f.animTime * 42);
