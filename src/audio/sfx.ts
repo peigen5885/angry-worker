@@ -383,6 +383,196 @@ class ArcadeSfx {
     osc.start(now);
     osc.stop(now + 0.06);
   }
+
+  /** ⚡ High-voltage crackling taser arc */
+  public playTaser(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.036;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(760 + (i % 2) * 520, t);
+      osc.frequency.exponentialRampToValueAtTime(220, t + 0.045);
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.005, t + 0.05);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.055);
+    }
+  }
+
+  /** ⚔️ Cold metallic Katana unsheathe & slice */
+  public playKatanaSlash(heavy = false): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const ring = ctx.createOscillator();
+    const rg = ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(heavy ? 2250 : 1850, now);
+    ring.frequency.exponentialRampToValueAtTime(980, now + (heavy ? 0.28 : 0.16));
+    rg.gain.setValueAtTime(heavy ? 0.22 : 0.15, now);
+    rg.gain.exponentialRampToValueAtTime(0.003, now + (heavy ? 0.3 : 0.18));
+    ring.connect(rg).connect(ctx.destination);
+    ring.start(now);
+    ring.stop(now + (heavy ? 0.32 : 0.19));
+
+    const dur = heavy ? 0.2 : 0.12;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 3200 : 2400, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.005, now + dur);
+    src.connect(bp).connect(ng).connect(ctx.destination);
+    src.start(now);
+  }
+
+  /** 🔫 Sci-fi plasma laser pulse / heavy cannon boom */
+  public playLaserShot(cannon = false): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = cannon ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(cannon ? 960 : 1480, now);
+    osc.frequency.exponentialRampToValueAtTime(cannon ? 75 : 220, now + (cannon ? 0.36 : 0.14));
+    g.gain.setValueAtTime(cannon ? 0.28 : 0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.004, now + (cannon ? 0.38 : 0.15));
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + (cannon ? 0.4 : 0.16));
+  }
+
+  /** 🧹 Wet sloppy mop splash */
+  public playMopSplash(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.18);
+    g.gain.setValueAtTime(0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.005, now + 0.19);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  /** 🍳 Heavy iron wok DONG + sizzle flame */
+  public playWokClang(fire = false): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(fire ? 310 : 520, now);
+    osc.frequency.exponentialRampToValueAtTime(fire ? 140 : 285, now + 0.22);
+    g.gain.setValueAtTime(0.26, now);
+    g.gain.exponentialRampToValueAtTime(0.004, now + 0.24);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+    if (fire) this.playFoamSpray();
+  }
+
+  /** 📦 Packing tape gun zip & snap */
+  public playTapeShot(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(1320, now + 0.07);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.005, now + 0.08);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  /** 🔄 Crisp Switch-weapon click */
+  public playWeaponSwitch(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(1440, now + 0.065);
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.004, now + 0.075);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  /** 💰 Arcade coin pickup bling */
+  public playCoinPickup(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [1318, 1760].forEach((freq, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.003, t + 0.14);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    });
+  }
+
+  /** 🌟 High-barrier [R] Signature Artifact Ultimate */
+  public playSignatureUlt(isTech: boolean): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = isTech ? [220, 440, 880, 1320] : [130, 196, 261, 392];
+    freqs.forEach((f, idx) => {
+      const t = now + idx * 0.06;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = isTech ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(isTech ? f * 0.5 : f * 0.72, t + 0.45);
+      g.gain.setValueAtTime(0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.004, t + 0.48);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+  }
+
+  public playWeaponPreview(id: string): void {
+    this.unlock();
+    if (id === 'baton') this.playTaser();
+    else if (id === 'katana') this.playKatanaSlash(true);
+    else if (id === 'laser') this.playLaserShot(true);
+    else if (id === 'mop') this.playMopSplash();
+    else if (id === 'wok') this.playWokClang(true);
+    else if (id === 'tapegun') this.playTapeShot();
+    else this.playHit(true, 5, false);
+  }
 }
 
 export const sfx = new ArcadeSfx();

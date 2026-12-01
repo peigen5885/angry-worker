@@ -4,11 +4,14 @@ import { sfx } from './audio/sfx';
 import { CHARACTERS, getCharacterById } from './data/characters';
 import {
   buyMetaUpgrade,
+  buyOrUpgradeWeapon,
   getMetaUpgradeCost,
+  getWeaponNextCost,
   loadMetaState,
   META_ITEMS,
   TROPHIES
 } from './data/meta';
+import { WEAPONS } from './data/weapons';
 import { HudSnapshot, OfficeScene, SceneCallbacks } from './game/OfficeScene';
 import { InputManager } from './input/InputManager';
 import { DialogLine, GameMode, RouteChoice, RunSummary, UpgradeDef } from './types';
@@ -17,6 +20,8 @@ const inputMgr = new InputManager();
 
 let selectedMode: GameMode = 'story';
 let selectedCharId = 'xiaowang';
+let shopTab: 'meta' | 'weapons' = 'meta';
+let lastWeaponBarKey = '';
 
 const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 let showVirtualPad = isTouchDevice;
@@ -45,6 +50,8 @@ const loadingTip = document.getElementById('loading-tip')!;
 
 const shopOverlay = document.getElementById('shop-overlay')!;
 const shopCoinVal = document.getElementById('shop-coin-val')!;
+const tabShopMeta = document.getElementById('tab-shop-meta')!;
+const tabShopWeapons = document.getElementById('tab-shop-weapons')!;
 const shopGrid = document.getElementById('shop-grid')!;
 const trophyGrid = document.getElementById('trophy-grid')!;
 const btnCloseShop = document.getElementById('btn-close-shop')!;
@@ -74,13 +81,19 @@ const bossArmorTrack = document.getElementById('boss-armor-track')!;
 const bossArmorFill = document.getElementById('boss-armor-fill')!;
 const hudStyleRank = document.getElementById('hud-style-rank')!;
 const hudScore = document.getElementById('hud-score')!;
+const hudRunCoins = document.getElementById('hud-run-coins')!;
 const hudCombo = document.getElementById('hud-combo')!;
 const btnTogglePad = document.getElementById('btn-toggle-pad')!;
 const btnSound = document.getElementById('btn-sound')!;
 const btnHome = document.getElementById('btn-home')!;
 const toastBanner = document.getElementById('toast-banner')!;
+const weaponSlotsEl = document.getElementById('weapon-slots')!;
+const laserHeatWrap = document.getElementById('laser-heat-wrap')!;
+const laserHeatFill = document.getElementById('laser-heat-fill')!;
+const hudSigStatus = document.getElementById('hud-sig-status')!;
 const touchControls = document.getElementById('touch-controls')!;
 const pcKeysBar = document.getElementById('pc-keys-bar')!;
+const btnSigUlt = document.getElementById('btn-sig-ult')!;
 const btnHalfRage = document.getElementById('btn-half-rage')!;
 const btnHalfRageLabel = document.getElementById('btn-half-rage-label')!;
 const btnRage = document.getElementById('btn-rage')!;
@@ -181,36 +194,85 @@ function renderShop(): void {
   shopCoinVal.textContent = `${meta.coins}`;
   metaCoinPill.textContent = `${meta.coins}`;
 
-  shopGrid.innerHTML = '';
-  for (const item of META_ITEMS) {
-    const lvl = meta.levels[item.id] ?? 0;
-    const isMax = lvl >= item.maxLevel;
-    const cost = getMetaUpgradeCost(item, lvl);
-    const canAfford = meta.coins >= cost && !isMax;
+  tabShopMeta.classList.toggle('active', shopTab === 'meta');
+  tabShopWeapons.classList.toggle('active', shopTab === 'weapons');
 
-    const card = document.createElement('div');
-    card.className = 'shop-item';
-    card.innerHTML = `
-      <div>
-        <div class="shop-item-top">
-          <span>${item.icon} ${item.name}</span>
-          <span class="shop-lvl">Lv.${lvl}/${item.maxLevel}</span>
+  shopGrid.innerHTML = '';
+  if (shopTab === 'weapons') {
+    for (const w of WEAPONS) {
+      const unlocked = meta.unlockedWeapons.includes(w.id);
+      const lvl = meta.weaponLevels[w.id] ?? (unlocked ? 1 : 0);
+      const nextCost = getWeaponNextCost(w.id, meta);
+      const canAfford = nextCost !== null && meta.coins >= nextCost;
+
+      const card = document.createElement('div');
+      card.className = 'shop-item weapon-shop-card';
+      card.innerHTML = `
+        <div>
+          <div class="shop-item-top">
+            <span>${w.icon} [${w.slot}] ${w.name}</span>
+            <span class="shop-lvl">${unlocked ? `Lv.${lvl}/${w.maxLevel}` : '未解锁'}</span>
+          </div>
+          <div class="wpn-meta-row">
+            <span class="wpn-prof-badge">${w.profession}</span>
+            <span class="wpn-prof-badge">${w.archetype}</span>
+          </div>
+          <div class="shop-item-desc">${w.desc}<br /><span class="wpn-synergy">${w.synergyHint}</span></div>
         </div>
-        <div class="shop-item-desc">${item.desc}</div>
-      </div>
-      <button class="shop-buy-btn" ${canAfford ? '' : 'disabled'}>
-        ${isMax ? '已满级 MAX' : `💰 ${cost} 升级`}
-      </button>
-    `;
-    const btn = card.querySelector('.shop-buy-btn') as HTMLButtonElement;
-    btn.addEventListener('click', () => {
-      const res = buyMetaUpgrade(item.id);
-      if (res.ok) {
-        sfx.playPickup();
-        renderShop();
-      }
-    });
-    shopGrid.appendChild(card);
+        <div class="shop-card-actions">
+          <button class="shop-preview-btn" type="button">🔊 试音</button>
+          <button class="shop-buy-btn" type="button" ${canAfford ? '' : 'disabled'}>
+            ${nextCost === null ? '已满级 MAX' : unlocked ? `💰 ${nextCost} 强化` : `💰 ${nextCost} 解锁`}
+          </button>
+        </div>
+      `;
+      const previewBtn = card.querySelector('.shop-preview-btn') as HTMLButtonElement;
+      previewBtn.addEventListener('click', () => {
+        sfx.unlock();
+        sfx.playWeaponPreview(w.id);
+      });
+      const buyBtn = card.querySelector('.shop-buy-btn') as HTMLButtonElement;
+      buyBtn.addEventListener('click', () => {
+        const res = buyOrUpgradeWeapon(w.id);
+        if (res.ok) {
+          sfx.playWeaponSwitch();
+          renderShop();
+          renderMetaWallet();
+        }
+      });
+      shopGrid.appendChild(card);
+    }
+  } else {
+    for (const item of META_ITEMS) {
+      const lvl = meta.levels[item.id] ?? 0;
+      const isMax = lvl >= item.maxLevel;
+      const cost = getMetaUpgradeCost(item, lvl);
+      const canAfford = meta.coins >= cost && !isMax;
+
+      const card = document.createElement('div');
+      card.className = 'shop-item';
+      card.innerHTML = `
+        <div>
+          <div class="shop-item-top">
+            <span>${item.icon} ${item.name}</span>
+            <span class="shop-lvl">Lv.${lvl}/${item.maxLevel}</span>
+          </div>
+          <div class="shop-item-desc">${item.desc}</div>
+        </div>
+        <button class="shop-buy-btn" ${canAfford ? '' : 'disabled'}>
+          ${isMax ? '已满级 MAX' : `💰 ${cost} 升级`}
+        </button>
+      `;
+      const btn = card.querySelector('.shop-buy-btn') as HTMLButtonElement;
+      btn.addEventListener('click', () => {
+        const res = buyMetaUpgrade(item.id);
+        if (res.ok) {
+          sfx.playPickup();
+          renderShop();
+        }
+      });
+      shopGrid.appendChild(card);
+    }
   }
 
   trophyGrid.innerHTML = '';
@@ -341,6 +403,28 @@ const LOADING_TIPS = [
   '小贴士：场景里的红色灭火器可冻结全场，冒烟打印机一拳打爆能炸翻四周！'
 ];
 
+function renderWeaponBar(hud: HudSnapshot): void {
+  const key = `${hud.equippedWeapon}:${hud.unlockedWeapons.join(',')}`;
+  if (key === lastWeaponBarKey) return;
+  lastWeaponBarKey = key;
+  weaponSlotsEl.innerHTML = '';
+  for (const w of WEAPONS) {
+    const owned = hud.unlockedWeapons.includes(w.id);
+    const active = hud.equippedWeapon === w.id;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `weapon-slot-btn ${active ? 'active' : ''} ${owned ? '' : 'locked'}`;
+    btn.title = `${w.profession} · ${w.name} (${w.synergyHint})`;
+    btn.textContent = `[${w.slot}]${w.icon}${w.name}${owned ? '' : '🔒'}`;
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      btn.blur();
+      inputMgr.queueWeaponSlot(w.slot);
+    });
+    weaponSlotsEl.appendChild(btn);
+  }
+}
+
 const callbacks: SceneCallbacks = {
   onLoadProgress: (pct: number, fileLabel: string) => {
     loadingOverlay.classList.remove('hidden');
@@ -390,6 +474,25 @@ const callbacks: SceneCallbacks = {
 
     hudWaveBanner.textContent = hud.waveLabel;
     hudScore.textContent = `${hud.score}`;
+    hudRunCoins.textContent = `💰 +${hud.runCoins}`;
+    renderWeaponBar(hud);
+
+    laserHeatWrap.classList.toggle('hidden', hud.equippedWeapon !== 'laser' && hud.laserHeat <= 0);
+    laserHeatFill.style.width = `${hud.laserHeat}%`;
+
+    if (hud.timeStopActive) {
+      hudSigStatus.textContent = '⏱️ sudo rm -rf / 时停中!! 快打标记!';
+      hudSigStatus.classList.add('ready');
+      btnSigUlt.classList.add('hidden');
+    } else if (hud.signatureReady) {
+      hudSigStatus.textContent = '🌟 [R] 本命神器就绪！(按R)';
+      hudSigStatus.classList.add('ready');
+      btnSigUlt.classList.remove('hidden');
+    } else {
+      hudSigStatus.textContent = `🔒 [R]本命 (怒${hud.rage}% · 连${hud.combo}/25)`;
+      hudSigStatus.classList.remove('ready');
+      btnSigUlt.classList.add('hidden');
+    }
 
     if (hud.combo >= 2) {
       hudCombo.textContent = `COMBO x${hud.combo}!`;
@@ -638,12 +741,12 @@ function launchBattle(): void {
     btnRageLabel.textContent = '404蓝屏劫';
     btnHalfRageLabel.textContent = 'Ctrl+Alt+Del';
     pcKeysBar.textContent =
-      'WASD移动 · J键盘重击 / JJK rm-rf全栈斩 · 跑动+J代码冲撞 · K Ctrl+Z吸怪 · L闪烁 · E强删重启 · Space 404蓝屏劫';
+      'WASD移动 · J重击/JJK全栈斩 · K抓投/绝技 · 1-7/Tab切生活武器 · L闪避 · E震飞 · Space大招 · R本命时停';
   } else {
     btnRageLabel.textContent = '如来神掌';
     btnHalfRageLabel.textContent = '拍桌震飞';
     pcKeysBar.textContent =
-      'WASD移动 · J连拳 / JJK辞职升龙破 · 跑动+J飞膝 · K抓投扇巴掌/抄道具 · L闪避 · E半管震飞 · Space 如来神掌';
+      'WASD移动 · J连拳/JJK升龙破 · K抓投/绝技 · 1-7/Tab切生活武器 · L闪避 · E震飞 · Space大招 · R本命十米折凳';
   }
 
   menuOverlay.classList.add('hidden');
@@ -666,6 +769,22 @@ function launchBattle(): void {
 btnOpenShop.addEventListener('click', () => {
   renderShop();
   shopOverlay.classList.remove('hidden');
+});
+
+tabShopMeta.addEventListener('click', () => {
+  shopTab = 'meta';
+  renderShop();
+});
+
+tabShopWeapons.addEventListener('click', () => {
+  shopTab = 'weapons';
+  renderShop();
+});
+
+hudSigStatus.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  hudSigStatus.blur();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' }));
 });
 
 btnCloseShop.addEventListener('click', () => {

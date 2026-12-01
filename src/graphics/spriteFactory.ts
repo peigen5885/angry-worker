@@ -548,4 +548,181 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.font = '900 18px sans-serif';
     ctx.fillText('⚡闸', 28, 60);
   });
+
+  // ===== V8 EQUIPABLE SHOP WEAPONS =====
+  // 1. ⚡ High-Voltage Stun Baton
+  createCanvasTex(scene, 'wpn_baton', 88, 30, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = '#1e293b';
+    drawRoundedRect(ctx, 6, 9, 54, 12, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38bdf8';
+    drawRoundedRect(ctx, 56, 6, 26, 18, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(70, 9, 10, 4);
+    ctx.fillRect(70, 17, 10, 4);
+  });
+
+  // 2. ⚔️ Obsidian Iaijutsu Katana
+  createCanvasTex(scene, 'wpn_katana', 124, 34, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = '#a855f7';
+    drawRoundedRect(ctx, 6, 13, 28, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(32, 7, 6, 20);
+    ctx.strokeRect(32, 7, 6, 20);
+    ctx.fillStyle = '#f1f5f9';
+    ctx.beginPath();
+    ctx.moveTo(38, 12);
+    ctx.quadraticCurveTo(88, 10, 120, 15);
+    ctx.quadraticCurveTo(88, 22, 38, 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // 3. 🔫 Plasma Laser Cannon
+  createCanvasTex(scene, 'wpn_laser', 96, 44, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#334155';
+    drawRoundedRect(ctx, 10, 22, 16, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e11d48';
+    drawRoundedRect(ctx, 8, 8, 72, 20, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#7ef9ff';
+    ctx.fillRect(24, 13, 30, 8);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(76, 11, 14, 14);
+    ctx.strokeRect(76, 11, 14, 14);
+  });
+
+  // 4. 🧹 Cleaning Auntie Wet Industrial Mop
+  createCanvasTex(scene, 'wpn_mop', 112, 42, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(6, 18, 74, 7);
+    ctx.strokeRect(6, 18, 74, 7);
+    ctx.fillStyle = '#bae6fd';
+    drawRoundedRect(ctx, 74, 6, 32, 30, 8);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // 5. 🍳 Night-Market Flaming Iron Wok
+  createCanvasTex(scene, 'wpn_wok', 94, 54, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(6, 23, 36, 9);
+    ctx.strokeRect(6, 23, 36, 9);
+    ctx.fillStyle = '#1f2937';
+    ctx.beginPath();
+    ctx.ellipse(64, 27, 24, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // 6. 📦 Express Packing Tape Gun
+  createCanvasTex(scene, 'wpn_tapegun', 84, 48, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#f59e0b';
+    drawRoundedRect(ctx, 10, 14, 62, 18, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(36, 16, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(14, 28, 12, 16);
+  });
+
+  // Weapon Projectiles & VFX + Gold Coin + [R] Giant Stool & Red Stamp
+  createCanvasTex(scene, 'proj_laser', 96, 18, (ctx) => {
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.92)';
+    drawRoundedRect(ctx, 2, 3, 92, 12, 6);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    drawRoundedRect(ctx, 6, 6, 84, 6, 3);
+    ctx.fill();
+  });
+
+  createCanvasTex(scene, 'proj_tape', 48, 22, (ctx) => {
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, 3, 3, 42, 16, 5);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  createCanvasTex(scene, 'proj_fireball', 44, 34, (ctx) => {
+    ctx.fillStyle = '#f97316';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(24, 17, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(26, 17, 7, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  createCanvasTex(scene, 'fx_slash_katana', 180, 150, (ctx) => {
+    ctx.fillStyle = 'rgba(232, 121, 249, 0.85)';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(20, 12);
+    ctx.quadraticCurveTo(168, 75, 20, 138);
+    ctx.quadraticCurveTo(106, 75, 20, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  createCanvasTex(scene, 'prop_gold_coin', 36, 36, (ctx) => {
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(18, 18, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fffbeb';
+    ctx.font = '900 13px sans-serif';
+    ctx.fillText('¥', 13, 23);
+  });
+
+  createCanvasTex(scene, 'fx_wang_stamp', 340, 150, (ctx) => {
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 8;
+    ctx.fillStyle = '#dc2626';
+    drawRoundedRect(ctx, 10, 12, 320, 126, 18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 4;
+    drawRoundedRect(ctx, 22, 24, 296, 102, 12);
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 42px sans-serif';
+    ctx.fillText('N+1 全额赔付', 32, 92);
+  });
 }

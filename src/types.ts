@@ -2,6 +2,23 @@ export type GameMode = 'story' | 'hell996' | 'endless';
 
 export type PlayableCharacterId = 'xiaowang' | 'laozhang' | 'xiaoge' | 'amei';
 
+export type WeaponId = 'native' | 'mop' | 'tapegun' | 'baton' | 'wok' | 'katana' | 'laser';
+
+export interface WeaponDef {
+  id: WeaponId;
+  slot: number;
+  icon: string;
+  name: string;
+  profession: string;
+  archetype: string;
+  desc: string;
+  synergyHint: string;
+  unlockCost: number;
+  upgradeBaseCost: number;
+  maxLevel: number;
+  color: string;
+}
+
 export interface CharacterProfile {
   id: string;
   name: string;

@@ -1,3 +1,6 @@
+import { WeaponId } from '../types';
+import { getWeaponDef } from './weapons';
+
 export interface MetaItemDef {
   id:
     | 'meta_hp'
@@ -28,6 +31,8 @@ export interface MetaSaveState {
   coins: number;
   hellUnlocked: boolean;
   levels: Record<MetaItemDef['id'], number>;
+  unlockedWeapons: WeaponId[];
+  weaponLevels: Partial<Record<WeaponId, number>>;
   trophies: string[];
 }
 
@@ -140,6 +145,8 @@ function defaultSave(): MetaSaveState {
       meta_combo: 0,
       meta_bounty: 0
     },
+    unlockedWeapons: ['native'],
+    weaponLevels: { native: 1 },
     trophies: []
   };
 }
@@ -150,10 +157,16 @@ export function loadMetaState(): MetaSaveState {
     const raw = localStorage.getItem(META_STORAGE_KEY) || localStorage.getItem('angry_worker_meta_v3');
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<MetaSaveState>;
+    const unlocked = Array.isArray(parsed.unlockedWeapons) && parsed.unlockedWeapons.length > 0
+      ? parsed.unlockedWeapons
+      : ['native'];
+    if (!unlocked.includes('native')) unlocked.unshift('native');
     return {
       coins: typeof parsed.coins === 'number' ? Math.max(0, parsed.coins) : base.coins,
       hellUnlocked: Boolean(parsed.hellUnlocked),
       levels: { ...base.levels, ...(parsed.levels ?? {}) },
+      unlockedWeapons: unlocked as WeaponId[],
+      weaponLevels: { ...base.weaponLevels, ...(parsed.weaponLevels ?? {}) },
       trophies: Array.isArray(parsed.trophies) ? parsed.trophies : []
     };
   } catch {
@@ -184,6 +197,32 @@ export function buyMetaUpgrade(id: MetaItemDef['id']): { ok: boolean; state: Met
 
   state.coins -= cost;
   state.levels[id] = lvl + 1;
+  saveMetaState(state);
+  return { ok: true, state };
+}
+
+export function getWeaponNextCost(id: WeaponId, state: MetaSaveState): number | null {
+  const def = getWeaponDef(id);
+  const owned = state.unlockedWeapons.includes(id);
+  if (!owned) return def.unlockCost;
+  const lvl = state.weaponLevels[id] ?? 1;
+  if (lvl >= def.maxLevel) return null;
+  return def.upgradeBaseCost + (lvl - 1) * 140;
+}
+
+export function buyOrUpgradeWeapon(id: WeaponId): { ok: boolean; state: MetaSaveState } {
+  const state = loadMetaState();
+  const def = getWeaponDef(id);
+  const cost = getWeaponNextCost(id, state);
+  if (cost === null || state.coins < cost) return { ok: false, state };
+
+  state.coins -= cost;
+  if (!state.unlockedWeapons.includes(id)) {
+    state.unlockedWeapons.push(id);
+    state.weaponLevels[id] = 1;
+  } else {
+    state.weaponLevels[id] = Math.min(def.maxLevel, (state.weaponLevels[id] ?? 1) + 1);
+  }
   saveMetaState(state);
   return { ok: true, state };
 }

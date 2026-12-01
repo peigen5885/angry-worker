@@ -7,6 +7,9 @@ export interface InputSnapshot {
   dodgeJustPressed: boolean;
   halfRageJustPressed: boolean;
   rageJustPressed: boolean;
+  signatureUltJustPressed: boolean;
+  switchWeaponStep: boolean;
+  switchWeaponSlot: number | null;
 }
 
 export class InputManager {
@@ -23,6 +26,9 @@ export class InputManager {
   private dodgeQueue = false;
   private halfRageQueue = false;
   private rageQueue = false;
+  private sigUltQueue = false;
+  private switchStepQueue = false;
+  private switchSlotQueue: number | null = null;
 
   private joystickZone: HTMLElement;
   private joystickBase: HTMLElement;
@@ -32,6 +38,8 @@ export class InputManager {
   private btnDodge: HTMLElement;
   private btnHalfRage: HTMLElement;
   private btnRage: HTMLElement;
+  private btnSigUlt: HTMLElement | null;
+  private btnSwitchWpn: HTMLElement | null;
 
   constructor() {
     this.joystickZone = document.getElementById('joystick-zone')!;
@@ -42,10 +50,16 @@ export class InputManager {
     this.btnDodge = document.getElementById('btn-dodge')!;
     this.btnHalfRage = document.getElementById('btn-half-rage')!;
     this.btnRage = document.getElementById('btn-rage')!;
+    this.btnSigUlt = document.getElementById('btn-sig-ult');
+    this.btnSwitchWpn = document.getElementById('btn-switch-wpn');
 
     this.bindKeyboard();
     this.bindTouchJoystick();
     this.bindButtons();
+  }
+
+  public queueWeaponSlot(slot: number): void {
+    this.switchSlotQueue = slot;
   }
 
   public setRotated90(rotated: boolean): void {
@@ -58,7 +72,7 @@ export class InputManager {
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
       const code = e.code;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)) {
         e.preventDefault();
       }
       if (!e.repeat) {
@@ -67,6 +81,12 @@ export class InputManager {
         if (code === 'KeyL') this.dodgeQueue = true;
         if (code === 'KeyE') this.halfRageQueue = true;
         if (code === 'Space' || code === 'KeyU') this.rageQueue = true;
+        if (code === 'KeyR') this.sigUltQueue = true;
+        if (code === 'Tab' || code === 'KeyQ') this.switchStepQueue = true;
+        if (code.startsWith('Digit')) {
+          const n = Number(code.slice(5));
+          if (n >= 1 && n <= 7) this.switchSlotQueue = n;
+        }
       }
       this.keys.add(code);
     });
@@ -169,6 +189,16 @@ export class InputManager {
     bindBtn(this.btnRage, () => {
       this.rageQueue = true;
     });
+    if (this.btnSigUlt) {
+      bindBtn(this.btnSigUlt, () => {
+        this.sigUltQueue = true;
+      });
+    }
+    if (this.btnSwitchWpn) {
+      bindBtn(this.btnSwitchWpn, () => {
+        this.switchStepQueue = true;
+      });
+    }
   }
 
   public consume(): InputSnapshot {
@@ -199,7 +229,10 @@ export class InputManager {
       heavyJustPressed: this.heavyQueue,
       dodgeJustPressed: this.dodgeQueue,
       halfRageJustPressed: this.halfRageQueue,
-      rageJustPressed: this.rageQueue
+      rageJustPressed: this.rageQueue,
+      signatureUltJustPressed: this.sigUltQueue,
+      switchWeaponStep: this.switchStepQueue,
+      switchWeaponSlot: this.switchSlotQueue
     };
 
     this.lightQueue = false;
@@ -207,6 +240,9 @@ export class InputManager {
     this.dodgeQueue = false;
     this.halfRageQueue = false;
     this.rageQueue = false;
+    this.sigUltQueue = false;
+    this.switchStepQueue = false;
+    this.switchSlotQueue = null;
 
     return snap;
   }

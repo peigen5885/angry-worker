@@ -10,6 +10,7 @@ import {
 import { getCharacterById } from '../data/characters';
 import { loadMetaState, MetaSaveState, saveMetaState } from '../data/meta';
 import { getUpgradesForCharacter, UPGRADES } from '../data/upgrades';
+import { getWeaponDef, WEAPONS } from '../data/weapons';
 import { buildEndlessWave, getCampaignWaves } from '../data/waves';
 import { ensureGameTextures, preloadGameAssets, preloadLateAssets } from '../graphics/spriteFactory';
 import { InputManager } from '../input/InputManager';
@@ -25,7 +26,8 @@ import {
   StageBiome,
   UpgradeDef,
   WaveDef,
-  WaveSpawnEntry
+  WaveSpawnEntry,
+  WeaponId
 } from '../types';
 import { createFighterVisual, Fighter, FighterRigConfig, syncFighterVisual } from './FighterEntity';
 
@@ -41,6 +43,12 @@ export interface HudSnapshot {
   rageActive: boolean;
   heavyLabel: string;
   lightLabel: string;
+  equippedWeapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  laserHeat: number;
+  signatureReady: boolean;
+  timeStopActive: boolean;
+  runCoins: number;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
@@ -147,6 +155,18 @@ interface KeycapMissile {
   hitIds: Set<string>;
 }
 
+interface WeaponShotProjectile {
+  kind: 'laser' | 'laser_cannon' | 'tape' | 'fireball';
+  sprite: Phaser.GameObjects.Image;
+  gx: number;
+  gy: number;
+  vx: number;
+  dmg: number;
+  life: number;
+  pierce: boolean;
+  hitIds: Set<string>;
+}
+
 interface BoomerangBox {
   sprite: Phaser.GameObjects.Image;
   shadow: Phaser.GameObjects.Image;
@@ -248,6 +268,7 @@ export class OfficeScene extends Phaser.Scene {
   private psdBombs: PsdBomb[] = [];
   private blackPots: BlackPotMine[] = [];
   private keycapMissiles: KeycapMissile[] = [];
+  private weaponShots: WeaponShotProjectile[] = [];
   private hazards: ArenaHazard[] = [];
   private wechatBricks: WechatBrick[] = [];
   private awakenedZones: AwakenedZone[] = [];
@@ -257,6 +278,12 @@ export class OfficeScene extends Phaser.Scene {
   private endingChoiceActive = false;
   private chosenEndingTitle?: string;
   private chosenEndingDesc?: string;
+
+  private laserHeat = 0;
+  private laserOverheatTimer = 0;
+  private timeStopTimer = 0;
+  private timeStopCurtain?: Phaser.GameObjects.Rectangle;
+  private timeStopMarkedIds = new Set<string>();
 
   private pendingSubWaves: WaveSpawnEntry[][] = [];
   private wechatRainTimer = 0;
@@ -501,6 +528,13 @@ export class OfficeScene extends Phaser.Scene {
     this.psdBombs = [];
     this.blackPots = [];
     this.keycapMissiles = [];
+    this.weaponShots = [];
+    this.laserHeat = 0;
+    this.laserOverheatTimer = 0;
+    this.timeStopTimer = 0;
+    this.timeStopCurtain?.destroy();
+    this.timeStopCurtain = undefined;
+    this.timeStopMarkedIds.clear();
     this.currentBiome = 'office';
     this.pendingRouteEffect = null;
     this.routeBountyMult = this.startCfg.mode === 'hell996' ? 2.2 : 1;
@@ -710,10 +744,15 @@ export class OfficeScene extends Phaser.Scene {
       grabbedTarget: null,
       grabHitCount: 0,
       carriedPropKind: null,
+      equippedWeapon: 'native',
       chairUses: 0,
       extinguisherUses: 0,
       weaponUses: 0,
       slowTimer: 0,
+      shockedTimer: 0,
+      burnTimer: 0,
+      tapedTimer: 0,
+      wetTimer: 0,
       aiCooldown: 0,
       aiActionTimer: 0,
       bossChargeDirX: 1,
@@ -950,10 +989,15 @@ export class OfficeScene extends Phaser.Scene {
       grabbedTarget: null,
       grabHitCount: 0,
       carriedPropKind: null,
+      equippedWeapon: 'native',
       chairUses: 0,
       extinguisherUses: 0,
       weaponUses: 0,
       slowTimer: 0,
+      shockedTimer: 0,
+      burnTimer: 0,
+      tapedTimer: 0,
+      wetTimer: 0,
       aiCooldown: 0.5 + Math.random() * 0.85,
       aiActionTimer: 0,
       bossChargeDirX: -1,
@@ -1026,10 +1070,15 @@ export class OfficeScene extends Phaser.Scene {
       grabbedTarget: null,
       grabHitCount: 0,
       carriedPropKind: null,
+      equippedWeapon: 'native',
       chairUses: 0,
       extinguisherUses: 0,
       weaponUses: 0,
       slowTimer: 0,
+      shockedTimer: 0,
+      burnTimer: 0,
+      tapedTimer: 0,
+      wetTimer: 0,
       aiCooldown: 0.4,
       aiActionTimer: 0,
       bossChargeDirX: 1,
@@ -1067,7 +1116,7 @@ export class OfficeScene extends Phaser.Scene {
                   : kind === 'wig'
                     ? 'prop_wig'
                     : kind === 'coin'
-                      ? 'prop_coffee'
+                      ? 'prop_gold_coin'
                       : 'prop_waterjug';
     const scale =
       kind === 'chair'
@@ -1083,12 +1132,11 @@ export class OfficeScene extends Phaser.Scene {
                 : kind === 'wig'
                   ? 0.92
                   : kind === 'coin'
-                    ? 0.65
+                    ? 0.95
                     : 0.92;
     const clampedY = Phaser.Math.Clamp(gy, FLOOR_MIN_Y + 15, FLOOR_MAX_Y - 15);
     const shadow = this.add.image(gx, clampedY, 'tex_shadow').setScale(0.62).setDepth(clampedY - 2);
     const sprite = this.add.image(gx, clampedY - 26, tex).setScale(scale).setDepth(clampedY);
-    if (kind === 'coin') sprite.setTint(0xffdf3b);
     this.props.push({
       id: `prop_${this.nextId++}`,
       kind,
@@ -1420,10 +1468,15 @@ export class OfficeScene extends Phaser.Scene {
             grabbedTarget: null,
             grabHitCount: 0,
             carriedPropKind: null,
+            equippedWeapon: 'native',
             chairUses: 0,
             extinguisherUses: 0,
             weaponUses: 0,
             slowTimer: 0,
+            shockedTimer: 0,
+            burnTimer: 0,
+            tapedTimer: 0,
+            wetTimer: 0,
             aiCooldown: 1,
             aiActionTimer: 0,
             bossChargeDirX: 1,
@@ -1526,7 +1579,20 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     const worldScale = this.bulletTimeTimer > 0 ? 0.38 : 1;
-    const enemyDt = rawDt * worldScale;
+    const enemyDt = this.timeStopTimer > 0 ? 0 : rawDt * worldScale;
+
+    if (this.timeStopTimer > 0) {
+      this.timeStopTimer -= rawDt;
+      if (this.timeStopTimer <= 0) {
+        this.detonateTimeStopMarks();
+      }
+    }
+    if (this.laserOverheatTimer > 0) {
+      this.laserOverheatTimer -= rawDt;
+      this.laserHeat = Math.max(0, this.laserHeat - rawDt * 55);
+    } else if (this.player.equippedWeapon !== 'laser' || this.player.state !== 'attack') {
+      this.laserHeat = Math.max(0, this.laserHeat - rawDt * 24);
+    }
 
     if (this.bulletTimeTimer > 0) this.bulletTimeTimer -= rawDt;
     if (this.rageTimer > 0) {
@@ -1537,7 +1603,7 @@ export class OfficeScene extends Phaser.Scene {
     if (this.dodgeBuffTimer > 0) this.dodgeBuffTimer -= rawDt;
     if (this.dodgeAttackWindow > 0) this.dodgeAttackWindow -= rawDt;
     if (this.slowTimer > 0) this.slowTimer -= rawDt;
-    if (this.comboDecayTimer > 0) {
+    if (this.comboDecayTimer > 0 && this.timeStopTimer <= 0) {
       this.comboDecayTimer -= rawDt;
       if (this.comboDecayTimer <= 0) {
         this.combo = 0;
@@ -1560,6 +1626,7 @@ export class OfficeScene extends Phaser.Scene {
     this.updatePsdBombs(rawDt);
     this.updateBlackPots(rawDt);
     this.updateKeycapMissiles(rawDt);
+    this.updateWeaponShots(rawDt);
     this.updateProjectiles(enemyDt);
     this.updateWechatBricks(enemyDt);
     this.updatePieTraps(enemyDt);
@@ -1619,6 +1686,20 @@ export class OfficeScene extends Phaser.Scene {
       if (p.comboWindowTimer <= 0) {
         p.comboStep = 0;
       }
+    }
+
+    if (snap.signatureUltJustPressed && p.state !== 'dead') {
+      this.tryTriggerSignatureUltimate();
+    }
+
+    if (snap.switchWeaponSlot !== null && p.state !== 'dead') {
+      const def = WEAPONS.find((w) => w.slot === snap.switchWeaponSlot);
+      if (def) this.switchWeapon(def.id);
+    } else if (snap.switchWeaponStep && p.state !== 'dead') {
+      const owned = this.metaSave?.unlockedWeapons ?? ['native'];
+      const curIdx = Math.max(0, owned.indexOf(p.equippedWeapon));
+      const nextId = owned[(curIdx + 1) % owned.length];
+      this.switchWeapon(nextId);
     }
 
     if (snap.rageJustPressed && this.rageValue >= 100 && this.rageTimer <= 0 && p.state !== 'dead') {
@@ -1762,7 +1843,7 @@ export class OfficeScene extends Phaser.Scene {
     let best: Fighter | null = null;
     let bestScore = 9999;
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.state === 'grabbed') continue;
+      if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed') continue;
       const dx = (e.gx - p.gx) * p.facing;
       const dy = Math.abs(e.gy - p.gy);
       if (dx >= -30 && dx <= this.profile.attackRange + 55 && dy <= 48) {
@@ -1908,6 +1989,11 @@ export class OfficeScene extends Phaser.Scene {
     }
     if (p.carriedPropKind === 'stapler') {
       this.fireStaplerSmg();
+      return;
+    }
+
+    if (p.equippedWeapon !== 'native') {
+      this.handleWeaponLight(p.equippedWeapon);
       return;
     }
 
@@ -2234,6 +2320,11 @@ export class OfficeScene extends Phaser.Scene {
       return;
     }
 
+    if (p.equippedWeapon !== 'native') {
+      this.handleWeaponHeavy(p.equippedWeapon);
+      return;
+    }
+
     if (p.carriedPropKind === 'waterjug') {
       p.carriedPropKind = null;
       const jug = this.props.find((pr) => pr.id === 'carried_jug');
@@ -2477,7 +2568,7 @@ export class OfficeScene extends Phaser.Scene {
     const stacks = this.getStack('ctrl_a_vacuum');
     const radius = 230 + stacks * 55;
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.state === 'grabbed' || e.weight >= 10) continue;
+      if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed' || e.weight >= 10) continue;
       if (Math.hypot(e.gx - p.gx, (e.gy - p.gy) * 1.4) <= radius) {
         e.gx = Phaser.Math.Linear(e.gx, p.gx + p.facing * 92, 0.72);
         e.gy = Phaser.Math.Linear(e.gy, p.gy, 0.65);
@@ -2518,7 +2609,7 @@ export class OfficeScene extends Phaser.Scene {
     let best: Fighter | null = null;
     let bestDist = 9999;
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.state === 'grabbed') continue;
+      if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed') continue;
       if (e.weight >= 10 && e.state !== 'boss_dizzy') continue;
       const distX = Math.abs(e.gx - p.gx);
       const distY = Math.abs(e.gy - p.gy);
@@ -2551,7 +2642,7 @@ export class OfficeScene extends Phaser.Scene {
     this.spawnFloatingText(p.gx, p.gy - 235, 'Ctrl + Z 撤回！', '#24d2ff');
 
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.weight >= 10) continue;
+      if (e.hp <= 0 || e.state === 'dead' || e.weight >= 10) continue;
       const dx = (e.gx - p.gx) * p.facing;
       const dy = Math.abs(e.gy - p.gy);
       if (dx > 75 && dx < 460 && dy < 100) {
@@ -2601,25 +2692,39 @@ export class OfficeScene extends Phaser.Scene {
     const rangeX =
       p.activeStrikeKind === 'stomp'
         ? 105
-        : p.activeStrikeKind === 'golf'
-          ? 215
-          : p.activeStrikeKind === 'chair' || p.activeStrikeKind === 'jjk_finisher' || p.activeStrikeKind === 'git_smash'
-            ? 200
-            : p.activeStrikeKind === 'extinguisher'
-              ? 275
-              : p.activeStrikeKind === 'fly_knee'
-                ? 145
-                : p.activeStrikeKind === 'whirlwind'
-                  ? 155
-                  : this.profile.attackRange + 55 + (p.activeStrikeHeavy ? 38 : 0);
+        : p.activeStrikeKind === 'katana' || p.activeStrikeKind === 'katana_iaijutsu'
+          ? 245
+          : p.activeStrikeKind === 'mop' || p.activeStrikeKind === 'golf'
+            ? 215
+            : p.activeStrikeKind === 'wok'
+              ? 185
+              : p.activeStrikeKind === 'baton' || p.activeStrikeKind === 'baton_heavy'
+                ? 175
+                : p.activeStrikeKind === 'chair' || p.activeStrikeKind === 'jjk_finisher' || p.activeStrikeKind === 'git_smash'
+                  ? 200
+                  : p.activeStrikeKind === 'extinguisher'
+                    ? 275
+                    : p.activeStrikeKind === 'fly_knee'
+                      ? 145
+                      : p.activeStrikeKind === 'whirlwind'
+                        ? 155
+                        : this.profile.attackRange + 55 + (p.activeStrikeHeavy ? 38 : 0);
     const rangeY =
+      p.activeStrikeKind === 'katana' ||
+      p.activeStrikeKind === 'katana_iaijutsu' ||
+      p.activeStrikeKind === 'mop' ||
       p.activeStrikeKind === 'extinguisher' ||
       p.activeStrikeKind === 'jjk_finisher' ||
       p.activeStrikeKind === 'git_smash' ||
       p.activeStrikeKind === 'golf'
-        ? 82
+        ? 92
         : 62;
-    const minDx = p.activeStrikeKind === 'whirlwind' ? -135 : p.activeStrikeKind === 'stomp' ? -68 : -52;
+    const minDx =
+      p.activeStrikeKind === 'whirlwind' || p.activeStrikeKind === 'mop'
+        ? -145
+        : p.activeStrikeKind === 'stomp'
+          ? -68
+          : -52;
 
     // Reflect falling WeChat message bricks right back at enemies!
     for (const wb of this.wechatBricks) {
@@ -2677,7 +2782,7 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.state === 'grabbed' || p.attackHitIds.has(e.id)) continue;
+      if (e.state === 'dead' || e.hp <= 0 || e.state === 'grabbed' || p.attackHitIds.has(e.id)) continue;
       const dx = (e.gx - p.gx) * p.facing;
       const dy = Math.abs(e.gy - p.gy);
 
@@ -2688,9 +2793,31 @@ export class OfficeScene extends Phaser.Scene {
         }
         p.attackHitIds.add(e.id);
 
+        const wpnLvlBonus = 1 + ((this.metaSave?.weaponLevels?.[p.equippedWeapon] ?? 1) - 1) * 0.25;
         let dmg = this.profile.attackPower * this.getPlayerDamageMultiplier();
         if (p.activeStrikeKind === 'stomp') dmg *= 0.95;
-        else if (p.activeStrikeKind === 'golf') dmg *= 2.35;
+        else if (p.activeStrikeKind === 'baton') {
+          dmg *= 0.95 * wpnLvlBonus;
+          e.shockedTimer = Math.max(e.shockedTimer, 1.8);
+          sfx.playTaser();
+        } else if (p.activeStrikeKind === 'baton_heavy') {
+          dmg *= 1.45 * wpnLvlBonus;
+          e.shockedTimer = Math.max(e.shockedTimer, 2.4);
+          this.spawnChainLightning(e, 3, dmg * 0.85);
+        } else if (p.activeStrikeKind === 'katana') {
+          dmg *= 1.45 * wpnLvlBonus;
+          sfx.playKatanaSlash(false);
+        } else if (p.activeStrikeKind === 'katana_iaijutsu') {
+          dmg *= 2.35 * wpnLvlBonus;
+          sfx.playKatanaSlash(true);
+        } else if (p.activeStrikeKind === 'mop') {
+          dmg *= 1.15 * wpnLvlBonus;
+          e.wetTimer = 5.5;
+          e.slowTimer = Math.max(e.slowTimer, 2.5);
+        } else if (p.activeStrikeKind === 'wok') {
+          dmg *= 1.65 * wpnLvlBonus;
+          sfx.playWokClang(false);
+        } else if (p.activeStrikeKind === 'golf') dmg *= 2.35;
         else if (p.activeStrikeKind === 'chair') dmg *= 1.9;
         else if (p.activeStrikeKind === 'extinguisher') dmg *= 1.55;
         else if (p.activeStrikeKind === 'fly_knee') dmg *= 1.5;
@@ -2715,6 +2842,9 @@ export class OfficeScene extends Phaser.Scene {
           p.activeStrikeHeavy ||
           p.comboStep === 4 ||
           p.activeStrikeKind === 'stomp' ||
+          p.activeStrikeKind === 'wok' ||
+          p.activeStrikeKind === 'katana_iaijutsu' ||
+          p.activeStrikeKind === 'baton_heavy' ||
           p.activeStrikeKind === 'golf' ||
           p.activeStrikeKind === 'chair' ||
           p.activeStrikeKind === 'extinguisher' ||
@@ -2728,24 +2858,26 @@ export class OfficeScene extends Phaser.Scene {
             ? 490
             : p.activeStrikeKind === 'chair' || p.activeStrikeKind === 'jjk_finisher'
               ? 430
-              : p.activeStrikeKind === 'extinguisher' || p.activeStrikeKind === 'fly_knee'
-                ? 360
-                : p.activeStrikeHeavy
-                  ? 350
-                  : p.comboStep === 4
-                    ? 230
-                    : 60);
+              : p.activeStrikeKind === 'wok' || p.activeStrikeKind === 'mop'
+                ? 320
+                : p.activeStrikeKind === 'extinguisher' || p.activeStrikeKind === 'fly_knee'
+                  ? 360
+                  : p.activeStrikeHeavy
+                    ? 350
+                    : p.comboStep === 4
+                      ? 230
+                      : 60);
         const kbZ =
           p.activeStrikeKind === 'jjk_finisher' || p.activeStrikeKind === 'golf'
-            ? 660
-            : p.activeStrikeKind === 'chair'
-              ? 620
+            ? 620
+            : p.activeStrikeKind === 'wok' || p.activeStrikeKind === 'chair'
+              ? 560
               : p.activeStrikeHeavy
-                ? 560
+                ? 500
                 : p.activeStrikeKind === 'fly_knee' || p.comboStep === 4
-                  ? 410
+                  ? 390
                   : p.activeStrikeKind === 'extinguisher' || p.activeStrikeKind === 'stomp'
-                    ? 290
+                    ? 270
                     : 0;
 
         this.applyDamageToEnemy(e, dmg, isLaunch, kbX, kbZ);
@@ -2770,6 +2902,9 @@ export class OfficeScene extends Phaser.Scene {
     kbX: number,
     kbZ: number
   ): void {
+    // Hard dead/corpse guard: once hp <= 0, NEVER re-hit, re-launch, or double-count kills!
+    if (e.hp <= 0 || e.state === 'dead') return;
+
     if (this.skitMode) {
       this.triggerSkitFight(e);
     }
@@ -2779,6 +2914,28 @@ export class OfficeScene extends Phaser.Scene {
         ? 1 + this.getStack('boss_slayer') * 0.35
         : 1;
     let dmg = Math.max(1, Math.round(rawDmg * slayerMult));
+
+    // Weapon Elemental Status Synergies (Switch Combo!)
+    const curWpn = this.player.equippedWeapon;
+    if (e.wetTimer > 0 && curWpn === 'baton') {
+      dmg = Math.round(dmg * 2.0);
+      this.spawnFloatingText(e.gx, e.gy - 255, '💧⚡ 湿水超导倍伤！', '#60a5fa');
+    } else if ((e.shockedTimer > 0 || e.tapedTimer > 0) && curWpn === 'katana') {
+      dmg = Math.round(dmg * 1.9);
+      this.spawnFloatingText(e.gx, e.gy - 255, '⚡⚔️ 超导居合一闪！', '#e879f9');
+    } else if (e.tapedTimer > 0 && curWpn === 'wok') {
+      dmg = Math.round(dmg * 1.75);
+      this.spawnFloatingText(e.gx, e.gy - 255, '📦🔥 胶带烈焰爆燃！', '#fb923c');
+    }
+
+    // During Time-Stop [R] Ultimate: freeze enemy velocity & stack 404 marks!
+    if (this.timeStopTimer > 0) {
+      this.timeStopMarkedIds.add(e.id);
+      this.spawnFloatingText(e.gx, e.gy - 245, '404 MARK!', '#24d2ff');
+      kbX = 0;
+      kbZ = 0;
+      launch = false;
+    }
 
     // Shield guard frontal block mechanic (must flank behind or use fly_knee / heavy launch!)
     const hitFromFront = Math.sign(this.player.gx - e.gx) === e.facing;
@@ -2942,11 +3099,18 @@ export class OfficeScene extends Phaser.Scene {
       e.hp = 0;
       e.armor = 0;
       e.state = 'juggle';
-      e.vx = kbX === 0 ? this.player.facing * 240 : kbX * 1.15;
-      e.vz = Math.max(440, kbZ);
+      e.vx = kbX === 0 ? this.player.facing * 220 : Phaser.Math.Clamp(kbX, -420, 420);
+      e.vz = Math.min(480, Math.max(240, kbZ * 0.72));
       this.kills++;
       if (e.kind === 'boss_hr') this.killedHrBoss = true;
       this.score += e.kind.startsWith('boss') ? 1500 : 120;
+      if (e.kind === 'blame_elite' || e.kind === 'qa_shield' || e.kind === 'shield_guard') {
+        this.dropCoins(e.gx, e.gy, 2);
+      } else if (e.kind.startsWith('boss')) {
+        this.dropCoins(e.gx, e.gy, 6);
+      } else if (Math.random() < 0.32) {
+        this.dropCoins(e.gx, e.gy, 1);
+      }
       if (e.kind.startsWith('boss')) {
         this.bulletTimeTimer = e.kind === 'boss_pie' || e.kind === 'boss_ai_core' ? 0.9 : 0.5;
       }
@@ -3155,7 +3319,7 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.state === 'grabbed') continue;
+      if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed') continue;
       if (Math.hypot(e.gx - gx, (e.gy - gy) * 1.6) <= radius) {
         const dir = e.gx >= gx ? 1 : -1;
         this.applyDamageToEnemy(e, dmg, true, dir * 240, launchAll ? 560 : 350);
@@ -3196,6 +3360,17 @@ export class OfficeScene extends Phaser.Scene {
       e.animTime += dt;
       if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
+      if (e.shockedTimer > 0) e.shockedTimer = Math.max(0, e.shockedTimer - dt);
+      if (e.wetTimer > 0) e.wetTimer = Math.max(0, e.wetTimer - dt);
+      if (e.tapedTimer > 0) e.tapedTimer = Math.max(0, e.tapedTimer - dt);
+      if (e.burnTimer > 0) {
+        const prevBurn = e.burnTimer;
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        if (e.hp > 0 && Math.floor(prevBurn / 0.6) !== Math.floor(e.burnTimer / 0.6)) {
+          this.applyDamageToEnemy(e, 8, false, 0, 0);
+          this.spawnFloatingText(e.gx, e.gy - 140, '🔥 灼烧 -8', '#fb923c');
+        }
+      }
       if (e.bugShrunkTimer > 0) {
         e.bugShrunkTimer -= dt;
         // Player can step straight over grounded tiny bugged grunts to stomp them once per bounce!
@@ -3243,7 +3418,7 @@ export class OfficeScene extends Phaser.Scene {
       }
 
       // Check Arena Hazards: Shredder instant KO, Microwave popcorn stun, Cleaning Auntie wet floor slip!
-      if (!e.kind.startsWith('boss') && (e.state === 'juggle' || e.state === 'thrown' || e.state === 'hurt' || e.state === 'boss_dizzy')) {
+      if (e.hp > 0 && !e.kind.startsWith('boss') && (e.state === 'juggle' || e.state === 'thrown' || e.state === 'hurt' || e.state === 'boss_dizzy')) {
         let hazardTriggered = false;
         for (const hz of this.hazards) {
           if (hz.cooldown > 0 || hz.kind === 'wet_floor') continue;
@@ -3287,7 +3462,7 @@ export class OfficeScene extends Phaser.Scene {
       }
 
       // Wet floor slip trap for running grunts & charging Bosses!
-      if ((e.state === 'move' || e.state === 'boss_charge') && e.gz <= 0) {
+      if (e.hp > 0 && (e.state === 'move' || e.state === 'boss_charge') && e.gz <= 0) {
         for (const hz of this.hazards) {
           if (hz.kind === 'wet_floor' && hz.cooldown <= 0 && Math.abs(e.gx - hz.gx) < 62 && Math.abs(e.gy - hz.gy) < 28) {
             hz.cooldown = 1.6;
@@ -3362,11 +3537,11 @@ export class OfficeScene extends Phaser.Scene {
         e.gx += e.vx * dt;
         e.gy += e.vy * dt;
         e.gz += e.vz * dt;
-        e.vz -= GRAVITY * dt;
+        e.vz -= GRAVITY * (e.hp <= 0 ? 1.25 : 1) * dt;
 
-        if (e.state === 'thrown') {
+        if (e.hp > 0 && e.state === 'thrown') {
           for (const other of this.enemies) {
-            if (other === e || other.state === 'dead' || other.state === 'grabbed' || e.attackHitIds.has(other.id)) {
+            if (other === e || other.hp <= 0 || other.state === 'dead' || other.state === 'grabbed' || e.attackHitIds.has(other.id)) {
               continue;
             }
             if (Math.abs(other.gx - e.gx) < 75 && Math.abs(other.gy - e.gy) < 42) {
@@ -3385,6 +3560,7 @@ export class OfficeScene extends Phaser.Scene {
           if (e.hp <= 0) {
             e.vz = 0;
             e.vx = 0;
+            e.vy = 0;
             e.state = 'dead';
             e.stateTimer = 0.6;
             if (Math.random() < 0.22 && !e.kind.startsWith('boss')) {
@@ -3486,6 +3662,16 @@ export class OfficeScene extends Phaser.Scene {
           e.state = 'idle';
           e.aiCooldown = 0.8 + Math.random() * 0.7;
         }
+      } else if (e.hp <= 0) {
+        e.vx = 0;
+        e.vy = 0;
+        e.vz = 0;
+        e.state = 'dead';
+        e.stateTimer = 0.6;
+      } else if ((e.shockedTimer > 0 || e.tapedTimer > 0) && !e.kind.startsWith('boss')) {
+        e.vx = 0;
+        e.vy = 0;
+        e.state = 'idle';
       } else {
         this.runEnemyAI(e, i, dt);
       }
@@ -3595,7 +3781,7 @@ export class OfficeScene extends Phaser.Scene {
       }
       // 3. Boss Tosses Nearby Minion as Meatball Projectile!
       const sacrifice = this.enemies.find(
-        (m) => m !== e && !m.kind.startsWith('boss') && m.state !== 'dead' && m.state !== 'grabbed' && Math.abs(m.gx - e.gx) < 180
+        (m) => m !== e && m.hp > 0 && !m.kind.startsWith('boss') && m.state !== 'dead' && m.state !== 'grabbed' && Math.abs(m.gx - e.gx) < 180
       );
       if (roll < 0.74 && sacrifice) {
         sacrifice.state = 'thrown';
@@ -3807,7 +3993,7 @@ export class OfficeScene extends Phaser.Scene {
         pr.sprite.setRotation(pr.sprite.rotation + dt * 12);
 
         for (const e of this.enemies) {
-          if (e.state === 'dead' || e.state === 'grabbed' || pr.hitIds.has(e.id)) continue;
+          if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed' || pr.hitIds.has(e.id)) continue;
           if (Math.abs(e.gx - pr.gx) < 75 && Math.abs(e.gy - pr.gy) < 42) {
             pr.hitIds.add(e.id);
             const mult = 1 + this.getStack('bowling_master') * 0.8;
@@ -3849,9 +4035,28 @@ export class OfficeScene extends Phaser.Scene {
           continue;
         }
       } else if (pr.kind === 'coin') {
-        if (Math.abs(pr.gx - p.gx) < 82 && Math.abs(pr.gy - p.gy) < 58) {
+        if (pr.gz > 0 || pr.vz !== 0) {
+          pr.gx += pr.vx * dt;
+          pr.gy = Phaser.Math.Clamp(pr.gy + pr.vy * dt, FLOOR_MIN_Y + 12, FLOOR_MAX_Y - 12);
+          pr.gz += pr.vz * dt;
+          pr.vz -= GRAVITY * dt;
+          if (pr.gz <= 0) {
+            pr.gz = 0;
+            pr.vx = 0;
+            pr.vy = 0;
+            pr.vz = 0;
+          }
+        } else {
+          const distCoin = Math.hypot(p.gx - pr.gx, (p.gy - pr.gy) * 1.4);
+          if (distCoin < 240 && distCoin > 8) {
+            const pull = 520 * dt;
+            pr.gx += ((p.gx - pr.gx) / distCoin) * pull;
+            pr.gy += ((p.gy - pr.gy) / distCoin) * pull;
+          }
+        }
+        if (Math.abs(pr.gx - p.gx) < 76 && Math.abs(pr.gy - p.gy) < 54) {
           this.runBonusCoins += 15;
-          sfx.playPickup();
+          sfx.playCoinPickup();
           this.spawnFloatingText(p.gx, p.gy - 220, '💰 N+1津贴 +15!', '#ffdf3b');
           pr.sprite.destroy();
           pr.shadow.destroy();
@@ -4088,7 +4293,7 @@ export class OfficeScene extends Phaser.Scene {
 
       const hitSet = b.returning ? b.hitBackIds : b.hitOutIds;
       for (const e of this.enemies) {
-        if (e.state === 'dead' || e.state === 'grabbed' || hitSet.has(e.id)) continue;
+        if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed' || hitSet.has(e.id)) continue;
         if (Math.abs(e.gx - b.gx) < 72 && Math.abs(e.gy - b.gy) < 42) {
           hitSet.add(e.id);
           this.applyDamageToEnemy(e, 24 * this.getPlayerDamageMultiplier(), true, Math.sign(b.vx) * 260, 420);
@@ -4208,7 +4413,7 @@ export class OfficeScene extends Phaser.Scene {
       km.gy += km.vy * dt;
       km.sprite.setPosition(km.gx, km.gy - 115).setRotation(km.sprite.rotation + dt * 20);
       for (const e of this.enemies) {
-        if (e.state === 'dead' || e.state === 'grabbed' || km.hitIds.has(e.id)) continue;
+        if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed' || km.hitIds.has(e.id)) continue;
         if (Math.abs(e.gx - km.gx) < 52 && Math.abs(e.gy - km.gy) < 42) {
           km.hitIds.add(e.id);
           this.applyDamageToEnemy(
@@ -4261,6 +4466,12 @@ export class OfficeScene extends Phaser.Scene {
     else if (p.carriedPropKind === 'stapler') heavyLabel = '钉子扫射!';
     else if (p.carriedPropKind === 'waterjug') heavyLabel = '砸水桶!';
     else if (p.grabbedTarget) heavyLabel = '砸出去!';
+    else if (p.equippedWeapon === 'mop') heavyLabel = '泼水导电!';
+    else if (p.equippedWeapon === 'tapegun') heavyLabel = '木乃伊缠!';
+    else if (p.equippedWeapon === 'baton') heavyLabel = '千伏连电!';
+    else if (p.equippedWeapon === 'wok') heavyLabel = '烈火爆炒!';
+    else if (p.equippedWeapon === 'katana') heavyLabel = '居合瞬斩!';
+    else if (p.equippedWeapon === 'laser') heavyLabel = this.laserOverheatTimer > 0 ? '🔥过热中' : '过热炮轰!';
     else if (
       this.props.some(
         (pr) => pr.kind === 'golf' && !pr.thrown && Math.abs(pr.gx - p.gx) < 96 && Math.abs(pr.gy - p.gy) < 62
@@ -4298,8 +4509,22 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     const downedNear = this.enemies.some(
-      (e) => e.state === 'downed' && Math.abs(e.gx - p.gx) < 95 && Math.abs(e.gy - p.gy) < 62
+      (e) => e.hp > 0 && e.state === 'downed' && Math.abs(e.gx - p.gx) < 95 && Math.abs(e.gy - p.gy) < 62
     );
+    const weaponLightLabel =
+      p.equippedWeapon === 'mop'
+        ? '湿拖横扫'
+        : p.equippedWeapon === 'tapegun'
+          ? '胶带连射'
+          : p.equippedWeapon === 'baton'
+            ? '高压电击'
+            : p.equippedWeapon === 'wok'
+              ? '铁锅敲飞'
+              : p.equippedWeapon === 'katana'
+                ? '三段居合'
+                : p.equippedWeapon === 'laser'
+                  ? '脉冲激光'
+                  : '连拳';
     const lightLabel =
       p.carriedPropKind === 'chair'
         ? '好折凳!'
@@ -4313,7 +4538,7 @@ export class OfficeScene extends Phaser.Scene {
                 ? '连环摔!'
                 : downedNear
                   ? '踩他一脚!'
-                  : '连拳';
+                  : weaponLightLabel;
 
     const bossBarsLeft = boss ? Math.max(1, Math.ceil((boss.hp / boss.maxHp) * 3)) : 0;
 
@@ -4329,6 +4554,12 @@ export class OfficeScene extends Phaser.Scene {
       rageActive: this.rageTimer > 0,
       heavyLabel,
       lightLabel,
+      equippedWeapon: p.equippedWeapon,
+      unlockedWeapons: [...(this.metaSave?.unlockedWeapons ?? ['native'])],
+      laserHeat: Math.round(this.laserHeat),
+      signatureReady: this.rageValue >= 100 && this.combo >= 25,
+      timeStopActive: this.timeStopTimer > 0,
+      runCoins: this.runBonusCoins,
       bossName: boss ? `${boss.name} [×${bossBarsLeft}]` : null,
       bossHp: boss ? boss.hp : 0,
       bossMaxHp: boss ? boss.maxHp : 1,
@@ -4521,7 +4752,7 @@ export class OfficeScene extends Phaser.Scene {
         continue;
       }
 
-      const target = this.enemies.find((e) => e.state !== 'dead' && e.state !== 'grabbed');
+      const target = this.enemies.find((e) => e.hp > 0 && e.state !== 'dead' && e.state !== 'grabbed');
       const goalX = target ? target.gx - Math.sign(target.gx - ally.gx || 1) * 72 : this.player.gx - 78;
       const goalY = target ? target.gy : this.player.gy + 16;
       const dx = goalX - ally.gx;
@@ -4561,7 +4792,7 @@ export class OfficeScene extends Phaser.Scene {
       if (z.tickTimer <= 0) {
         z.tickTimer = 0.42;
         for (const e of this.enemies) {
-          if (e.state === 'dead' || e.state === 'grabbed') continue;
+          if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed') continue;
           if (Math.hypot(e.gx - z.gx, (e.gy - z.gy) * 1.6) <= z.radius) {
             this.applyDamageToEnemy(e, 14 * this.getPlayerDamageMultiplier(), false, 0, 0);
           }
@@ -4665,7 +4896,7 @@ export class OfficeScene extends Phaser.Scene {
         wb.vz -= GRAVITY * 0.4 * dt;
         wb.sprite.setRotation(wb.sprite.rotation + dt * 14);
         for (const e of this.enemies) {
-          if (e.state === 'dead' || wb.hitIds.has(e.id)) continue;
+          if (e.hp <= 0 || e.state === 'dead' || wb.hitIds.has(e.id)) continue;
           if (Math.abs(e.gx - wb.gx) < 72 && Math.abs(e.gy - wb.gy) < 48) {
             wb.hitIds.add(e.id);
             this.applyDamageToEnemy(e, 95, true, Math.sign(wb.vx) * 320, 420);
@@ -4777,5 +5008,397 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.endingProps = [];
     this.time.delayedCall(650, () => this.finishRun(true));
+  }
+
+  public switchWeapon(targetId: WeaponId): void {
+    const p = this.player;
+    const owned = this.metaSave?.unlockedWeapons ?? ['native'];
+    if (!owned.includes(targetId)) {
+      this.callbacks.onToast('🔒 该生活职业武器尚未解锁，回主界面 N+1 黑市购买后可用！');
+      return;
+    }
+    if (p.equippedWeapon === targetId) return;
+
+    if (p.equippedWeapon === 'laser' && this.laserHeat >= 60) {
+      this.laserHeat = 0;
+      this.laserOverheatTimer = 0;
+      this.spawnShockwave(p.gx, p.gy, 230, 52 * this.getPlayerDamageMultiplier(), 0x70e8ff, true);
+      this.spawnFloatingText(p.gx, p.gy - 255, '♨️ 切枪散热·蒸汽爆破！', '#70e8ff');
+    }
+
+    p.equippedWeapon = targetId;
+    p.squashX = 1.18;
+    p.squashY = 0.88;
+    sfx.playWeaponSwitch();
+    const def = getWeaponDef(targetId);
+    this.spawnFloatingText(p.gx, p.gy - 225, `🔄 ${def.icon} ${def.name}`, '#ffdf3b');
+    this.pushHud(true);
+  }
+
+  private handleWeaponLight(w: WeaponId): void {
+    const p = this.player;
+    const spd = this.getAttackSpeedMultiplier();
+    if (w === 'mop') {
+      p.comboStep = (p.comboStep % 3) + 1;
+      p.state = 'attack';
+      p.stateTimer = 0.24 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = false;
+      p.activeStrikeKind = 'mop';
+      p.comboWindowTimer = 0.72;
+      p.vx = p.facing * 95;
+      sfx.playMopSplash();
+      this.spawnSlashEffect('fx_code_slash', p.gx + p.facing * 72, p.gy, p.facing, 1.05);
+    } else if (w === 'tapegun') {
+      p.state = 'attack';
+      p.stateTimer = 0.2 / spd;
+      p.attackHitIds.clear();
+      p.attackHitIds.add('skip');
+      p.activeStrikeHeavy = false;
+      p.activeStrikeKind = 'light';
+      sfx.playTapeShot();
+      this.spawnWeaponShot('tape', p.gx + p.facing * 60, p.gy, p.facing * 690, 17 * this.getPlayerDamageMultiplier(), false);
+    } else if (w === 'baton') {
+      p.comboStep = (p.comboStep % 3) + 1;
+      p.state = 'attack';
+      p.stateTimer = 0.17 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = false;
+      p.activeStrikeKind = 'baton';
+      p.comboWindowTimer = 0.6;
+      p.vx = p.facing * 125;
+      sfx.playTaser();
+      this.spawnSlashEffect('fx_code_slash', p.gx + p.facing * 62, p.gy, p.facing, 0.9);
+    } else if (w === 'wok') {
+      p.state = 'attack';
+      p.stateTimer = 0.28 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = false;
+      p.activeStrikeKind = 'wok';
+      p.vx = p.facing * 85;
+      sfx.playWokClang(false);
+      this.spawnSlashEffect('fx_orange_arc', p.gx + p.facing * 68, p.gy, p.facing, 1.0);
+    } else if (w === 'katana') {
+      p.comboStep = (p.comboStep % 3) + 1;
+      p.state = 'attack';
+      p.stateTimer = 0.21 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = p.comboStep === 3;
+      p.activeStrikeKind = 'katana';
+      p.comboWindowTimer = 0.72;
+      p.vx = p.facing * 165;
+      sfx.playKatanaSlash(p.comboStep === 3);
+      const fx = this.add
+        .image(p.gx + p.facing * 92, p.gy - 96, 'fx_slash_katana')
+        .setDepth(2150)
+        .setFlipX(p.facing < 0)
+        .setScale(p.comboStep === 3 ? 1.28 : 0.96);
+      this.tweens.add({
+        targets: fx,
+        x: fx.x + p.facing * 45,
+        alpha: 0,
+        scaleX: 1.45,
+        duration: 190,
+        onComplete: () => fx.destroy()
+      });
+    } else if (w === 'laser') {
+      if (this.laserOverheatTimer > 0) {
+        sfx.playHit(false, 1, false);
+        this.spawnFloatingText(p.gx, p.gy - 225, '♨️ 枪管过热！切枪可引爆散热！', '#ff4b2b');
+        return;
+      }
+      p.state = 'attack';
+      p.stateTimer = 0.18 / spd;
+      p.attackHitIds.clear();
+      p.attackHitIds.add('skip');
+      p.activeStrikeHeavy = false;
+      p.activeStrikeKind = 'light';
+      this.laserHeat = Math.min(100, this.laserHeat + 14);
+      if (this.laserHeat >= 100) {
+        this.laserOverheatTimer = 2.0;
+        this.spawnFloatingText(p.gx, p.gy - 240, '🔥 激光枪过热警告！2秒冷却或切枪引爆！', '#ffdf3b');
+      }
+      sfx.playLaserShot(false);
+      this.spawnWeaponShot('laser', p.gx + p.facing * 64, p.gy, p.facing * 920, 23 * this.getPlayerDamageMultiplier(), true);
+    }
+  }
+
+  private handleWeaponHeavy(w: WeaponId): void {
+    const p = this.player;
+    const spd = this.getAttackSpeedMultiplier();
+    if (w === 'mop') {
+      p.state = 'attack';
+      p.stateTimer = 0.32 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = true;
+      p.activeStrikeKind = 'mop';
+      sfx.playMopSplash();
+      const zx = Phaser.Math.Clamp(p.gx + p.facing * 135, this.arenaMinX + 70, this.arenaMaxX - 70);
+      const circle = this.add.ellipse(zx, p.gy, 260, 96, 0x38bdf8, 0.28).setDepth(p.gy - 5);
+      circle.setStrokeStyle(3, 0x70e8ff, 0.85);
+      this.slowZones.push({ gx: zx, gy: p.gy, radius: 135, life: 5.5, circle });
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.state !== 'dead' && Math.hypot(e.gx - zx, (e.gy - p.gy) * 1.6) <= 135) {
+          e.wetTimer = Math.max(e.wetTimer, 5.0);
+          e.slowTimer = Math.max(e.slowTimer, 3.0);
+        }
+      }
+      this.spawnFloatingText(zx, p.gy - 110, '🧹💧 洗衣水泼地·导电就绪！', '#38bdf8');
+    } else if (w === 'tapegun') {
+      p.state = 'attack';
+      p.stateTimer = 0.28 / spd;
+      p.attackHitIds.clear();
+      p.attackHitIds.add('skip');
+      sfx.playTapeShot();
+      sfx.playTapeShot();
+      const dmg = 26 * this.getPlayerDamageMultiplier();
+      this.spawnWeaponShot('tape', p.gx + p.facing * 56, p.gy - 14, p.facing * 750, dmg, false);
+      this.spawnWeaponShot('tape', p.gx + p.facing * 56, p.gy + 14, p.facing * 750, dmg, false);
+    } else if (w === 'baton') {
+      p.state = 'attack';
+      p.stateTimer = 0.3 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = true;
+      p.activeStrikeKind = 'baton_heavy';
+      p.vx = p.facing * 180;
+      sfx.playTaser();
+      this.spawnSlashEffect('fx_code_slash', p.gx + p.facing * 85, p.gy, p.facing, 1.25);
+    } else if (w === 'wok') {
+      p.state = 'attack';
+      p.stateTimer = 0.34 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = true;
+      p.activeStrikeKind = 'wok';
+      sfx.playWokClang(true);
+      this.spawnWeaponShot('fireball', p.gx + p.facing * 65, p.gy, p.facing * 580, 38 * this.getPlayerDamageMultiplier(), true);
+    } else if (w === 'katana') {
+      p.state = 'attack';
+      p.stateTimer = 0.3 / spd;
+      p.attackHitIds.clear();
+      p.activeStrikeHeavy = true;
+      p.activeStrikeKind = 'katana_iaijutsu';
+      p.invulnTimer = Math.max(p.invulnTimer, 0.35);
+      p.vx = p.facing * 780;
+      sfx.playKatanaSlash(true);
+      const fx = this.add
+        .image(p.gx + p.facing * 120, p.gy - 98, 'fx_slash_katana')
+        .setDepth(2200)
+        .setFlipX(p.facing < 0)
+        .setScale(1.65);
+      this.tweens.add({ targets: fx, alpha: 0, scaleX: 2.1, duration: 240, onComplete: () => fx.destroy() });
+      this.spawnFloatingText(p.gx, p.gy - 220, '⚔️ 一闪·居合斩！！', '#ffdf3b');
+    } else if (w === 'laser') {
+      if (this.laserOverheatTimer > 0) {
+        sfx.playHit(false, 1, false);
+        this.spawnFloatingText(p.gx, p.gy - 225, '♨️ 等离子冷却中！切枪可引爆蒸汽！', '#ff4b2b');
+        return;
+      }
+      p.state = 'attack';
+      p.stateTimer = 0.34 / spd;
+      p.attackHitIds.clear();
+      p.attackHitIds.add('skip');
+      this.laserHeat = Math.min(100, this.laserHeat + 32);
+      if (this.laserHeat >= 100) {
+        this.laserOverheatTimer = 2.2;
+        this.spawnFloatingText(p.gx, p.gy - 240, '🔥 等离子过热！切换武器可引爆蒸汽！', '#ff4b2b');
+      }
+      sfx.playLaserShot(true);
+      this.cameras.main.shake(140, 0.008);
+      this.spawnWeaponShot('laser_cannon', p.gx + p.facing * 70, p.gy, p.facing * 820, 56 * this.getPlayerDamageMultiplier(), true);
+    }
+  }
+
+  private spawnWeaponShot(
+    kind: 'laser' | 'laser_cannon' | 'tape' | 'fireball',
+    gx: number,
+    gy: number,
+    vx: number,
+    dmg: number,
+    pierce: boolean
+  ): void {
+    const tex = kind === 'tape' ? 'proj_tape' : kind === 'fireball' ? 'proj_fireball' : 'proj_laser';
+    const sprite = this.add
+      .image(gx, gy - 105, tex)
+      .setDepth(gy + 120)
+      .setFlipX(vx < 0);
+    if (kind === 'laser_cannon') {
+      sprite.setScale(1.7, 1.85).setTint(0xff4b2b);
+    } else if (kind === 'laser') {
+      sprite.setScale(1.15);
+    }
+    this.weaponShots.push({ kind, sprite, gx, gy, vx, dmg, life: 1.15, pierce, hitIds: new Set() });
+  }
+
+  private updateWeaponShots(dt: number): void {
+    for (let i = this.weaponShots.length - 1; i >= 0; i--) {
+      const ws = this.weaponShots[i];
+      ws.life -= dt;
+      ws.gx += ws.vx * dt;
+      ws.sprite.setPosition(ws.gx, ws.gy - 105).setDepth(ws.gy + 120);
+      if (ws.kind === 'tape' || ws.kind === 'fireball') {
+        ws.sprite.setRotation(ws.sprite.rotation + dt * 10);
+      }
+
+      for (let c = this.crates.length - 1; c >= 0; c--) {
+        const cr = this.crates[c];
+        if (Math.abs(cr.gx - ws.gx) < 62 && Math.abs(cr.gy - ws.gy) < 42) {
+          this.breakCrate(c);
+        }
+      }
+
+      const rx = ws.kind === 'laser_cannon' ? 88 : 66;
+      const ry = ws.kind === 'laser_cannon' ? 62 : 44;
+      for (const e of this.enemies) {
+        if (e.hp <= 0 || e.state === 'dead' || e.state === 'grabbed' || ws.hitIds.has(e.id)) continue;
+        if (Math.abs(e.gx - ws.gx) < rx && Math.abs(e.gy - ws.gy) < ry) {
+          ws.hitIds.add(e.id);
+          if (ws.kind === 'tape') e.tapedTimer = Math.max(e.tapedTimer, 3.6);
+          if (ws.kind === 'fireball') e.burnTimer = Math.max(e.burnTimer, 3.6);
+          const isHeavy = ws.kind === 'laser_cannon' || ws.kind === 'fireball';
+          this.applyDamageToEnemy(e, ws.dmg, isHeavy, Math.sign(ws.vx) * (isHeavy ? 280 : 140), isHeavy ? 410 : 0);
+          if (!ws.pierce) {
+            ws.life = 0;
+            break;
+          }
+        }
+      }
+
+      if (ws.life <= 0 || ws.gx < this.arenaMinX - 40 || ws.gx > this.arenaMaxX + 40) {
+        ws.sprite.destroy();
+        this.weaponShots.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnChainLightning(source: Fighter, bounces: number, dmg: number): void {
+    const g = this.add.graphics().setDepth(2220);
+    g.lineStyle(4, 0x70e8ff, 0.95);
+    let curX = source.gx;
+    let curY = source.gy - 85;
+    const hit = new Set<string>([source.id]);
+    for (let b = 0; b < bounces; b++) {
+      const next = this.enemies.find(
+        (e) =>
+          e.hp > 0 &&
+          e.state !== 'dead' &&
+          !hit.has(e.id) &&
+          Math.hypot(e.gx - curX, e.gy - 85 - curY) < 330
+      );
+      if (!next) break;
+      hit.add(next.id);
+      const midX = (curX + next.gx) * 0.5 + (Math.random() - 0.5) * 42;
+      const midY = (curY + next.gy - 85) * 0.5 - 24;
+      g.beginPath();
+      g.moveTo(curX, curY);
+      g.lineTo(midX, midY);
+      g.lineTo(next.gx, next.gy - 85);
+      g.strokePath();
+      next.shockedTimer = Math.max(next.shockedTimer, 2.0);
+      this.applyDamageToEnemy(next, dmg, false, (next.gx >= curX ? 1 : -1) * 140, 0);
+      curX = next.gx;
+      curY = next.gy - 85;
+    }
+    sfx.playTaser();
+    this.tweens.add({ targets: g, alpha: 0, duration: 190, onComplete: () => g.destroy() });
+  }
+
+  private dropCoins(gx: number, gy: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const shadow = this.add.image(gx, gy, 'tex_shadow').setScale(0.45).setDepth(gy - 2);
+      const sprite = this.add.image(gx, gy - 26, 'prop_gold_coin').setScale(0.95).setDepth(gy);
+      this.props.push({
+        id: `coin_${Date.now()}_${Math.random()}`,
+        kind: 'coin',
+        gx,
+        gy,
+        gz: 30,
+        vx: (Math.random() - 0.5) * 240,
+        vy: (Math.random() - 0.5) * 90,
+        vz: 260 + Math.random() * 140,
+        thrown: false,
+        hitIds: new Set(),
+        shadow,
+        sprite
+      });
+    }
+  }
+
+  private tryTriggerSignatureUltimate(): void {
+    const p = this.player;
+    if (this.rageValue < 100 || this.combo < 25) {
+      sfx.playHit(false, 1, false);
+      this.callbacks.onToast(
+        `⚠️ 本命神器需 怒气100% + 连击25+ 才能发动！(当前 ${Math.round(this.rageValue)}% / ${this.combo}连击)`
+      );
+      return;
+    }
+
+    this.rageValue = 0;
+    this.rageTimer = 0;
+    p.invulnTimer = 2.5;
+    p.squashX = 1.32;
+    p.squashY = 0.78;
+    const mult = this.getPlayerDamageMultiplier();
+    sfx.playSignatureUlt(this.profile.id === 'laozhang');
+
+    if (this.profile.id === 'xiaowang') {
+      const targetX = Phaser.Math.Clamp(p.gx + p.facing * 130, this.arenaMinX + 80, this.arenaMaxX - 80);
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.state !== 'dead' && !e.kind.startsWith('boss') && Math.abs(e.gx - targetX) < 520) {
+          e.gx = Phaser.Math.Linear(e.gx, targetX + (Math.random() - 0.5) * 70, 0.78);
+          e.gy = Phaser.Math.Linear(e.gy, p.gy + (Math.random() - 0.5) * 45, 0.75);
+        }
+      }
+      const stamp = this.add.image(targetX, p.gy - 360, 'fx_wang_stamp').setDepth(2350).setScale(1.15);
+      this.tweens.add({
+        targets: stamp,
+        y: p.gy - 75,
+        scaleX: 1.35,
+        scaleY: 1.35,
+        duration: 210,
+        ease: 'Cubic.easeIn',
+        onComplete: () => {
+          this.cameras.main.flash(240, 255, 225, 95);
+          this.cameras.main.shake(380, 0.02);
+          this.spawnShockwave(targetX, p.gy, 420, 240 * mult, 0xffdf3b, true);
+          this.dropCoins(targetX, p.gy, 5);
+          this.spawnFloatingText(targetX, p.gy - 255, '🔨💥 本命神器·N+1 全额赔付！！', '#ffdf3b');
+          this.tweens.add({ targets: stamp, alpha: 0, delay: 420, duration: 280, onComplete: () => stamp.destroy() });
+        }
+      });
+    } else {
+      this.timeStopTimer = 2.6;
+      this.timeStopMarkedIds.clear();
+      this.timeStopCurtain?.destroy();
+      this.timeStopCurtain = this.add
+        .rectangle(this.scale.width / 2, this.scale.height / 2, this.scale.width + 80, this.scale.height + 80, 0x071a2d, 0.44)
+        .setScrollFactor(0)
+        .setDepth(2050);
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.state !== 'dead' && Math.abs(e.gx - p.gx) < 700) {
+          this.timeStopMarkedIds.add(e.id);
+          this.spawnFloatingText(e.gx, e.gy - 245, '404 MARK!', '#24d2ff');
+        }
+      }
+      this.callbacks.onToast('⏱️💻 本命神器 sudo rm -rf / 时停 2.6秒！疯狂平A叠加标记，结束同步引爆！');
+    }
+    this.pushHud(true);
+  }
+
+  private detonateTimeStopMarks(): void {
+    this.timeStopCurtain?.destroy();
+    this.timeStopCurtain = undefined;
+    sfx.playSignatureUlt(true);
+    this.cameras.main.flash(220, 36, 210, 255);
+    this.cameras.main.shake(320, 0.016);
+    const mult = this.getPlayerDamageMultiplier();
+    for (const id of this.timeStopMarkedIds) {
+      const e = this.enemies.find((x) => x.id === id && x.hp > 0 && x.state !== 'dead');
+      if (!e) continue;
+      this.spawnImpactEffect(e.gx, e.gy - 85, true);
+      this.spawnFloatingText(e.gx, e.gy - 255, '💥 404 DELETE!', '#70e8ff');
+      this.applyDamageToEnemy(e, 155 * mult, true, (e.gx >= this.player.gx ? 1 : -1) * 280, 420);
+    }
+    this.timeStopMarkedIds.clear();
   }
 }

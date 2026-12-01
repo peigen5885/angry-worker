@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { EnemyKind } from '../types';
+import { EnemyKind, WeaponId } from '../types';
 
 export type FighterState =
   | 'idle'
@@ -50,6 +50,8 @@ export interface FighterVisual {
   staplerSprite: Phaser.GameObjects.Image;
   shieldSprite?: Phaser.GameObjects.Image;
   wigSprite: Phaser.GameObjects.Image;
+  customWeaponSprite: Phaser.GameObjects.Image;
+  statusBadge: Phaser.GameObjects.Text;
   dizzyBadge: Phaser.GameObjects.Text;
   telegraphBadge: Phaser.GameObjects.Text;
   lungeSprite?: Phaser.GameObjects.Image;
@@ -115,15 +117,31 @@ export interface Fighter {
     | 'code_shot'
     | 'slap_rush'
     | 'golf'
-    | 'stapler';
+    | 'stapler'
+    | 'baton'
+    | 'baton_heavy'
+    | 'katana'
+    | 'katana_iaijutsu'
+    | 'laser'
+    | 'laser_cannon'
+    | 'mop'
+    | 'wok'
+    | 'wok_fire'
+    | 'tapegun'
+    | 'signature_ult';
 
   grabbedTarget: Fighter | null;
   grabHitCount: number;
   carriedPropKind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | 'golf' | 'stapler' | null;
+  equippedWeapon: WeaponId;
   chairUses: number;
   extinguisherUses: number;
   weaponUses: number;
   slowTimer: number;
+  shockedTimer: number;
+  burnTimer: number;
+  tapedTimer: number;
+  wetTimer: number;
 
   aiCooldown: number;
   aiActionTimer: number;
@@ -262,6 +280,17 @@ export function createFighterVisual(
     .setScale(0.95)
     .setVisible(false);
 
+  const customWeaponSprite = scene.add
+    .image(56, -132, 'wpn_katana')
+    .setOrigin(0.22, 0.5)
+    .setScale(1.0)
+    .setVisible(false);
+
+  const statusBadge = scene.add
+    .text(-20, -252, '', { fontSize: '20px', stroke: '#111', strokeThickness: 4 })
+    .setOrigin(0.5)
+    .setVisible(false);
+
   let lungeSprite: Phaser.GameObjects.Image | undefined;
   if (opts.rig.lungePoseTex) {
     const tex = scene.textures.exists(opts.rig.lungePoseTex) ? opts.rig.lungePoseTex : 'fx_giant_fist';
@@ -285,6 +314,8 @@ export function createFighterVisual(
     extinguisherSprite,
     golfSprite,
     staplerSprite,
+    customWeaponSprite,
+    statusBadge,
     dizzyBadge,
     telegraphBadge
   ]);
@@ -345,6 +376,8 @@ export function createFighterVisual(
     staplerSprite,
     shieldSprite,
     wigSprite,
+    customWeaponSprite,
+    statusBadge,
     dizzyBadge,
     telegraphBadge,
     lungeSprite,
@@ -404,6 +437,16 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     v.dizzyBadge.setPosition(8 + Math.sin(f.animTime * 11) * 14, -248 + Math.cos(f.animTime * 11) * 4);
   }
 
+  const statusIcons: string[] = [];
+  if (f.shockedTimer > 0) statusIcons.push('⚡');
+  if (f.wetTimer > 0) statusIcons.push('💧');
+  if (f.burnTimer > 0) statusIcons.push('🔥');
+  if (f.tapedTimer > 0) statusIcons.push('📦');
+  v.statusBadge.setVisible(statusIcons.length > 0 && f.state !== 'dead');
+  if (v.statusBadge.visible) {
+    v.statusBadge.setText(statusIcons.join('')).setPosition(0, -252);
+  }
+
   v.telegraphBadge.setVisible(f.state === 'windup' || f.state === 'boss_windup' || f.state === 'boss_jump');
   if (v.telegraphBadge.visible) {
     const pulse = 1 + Math.sin(f.animTime * 28) * 0.16;
@@ -419,6 +462,8 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
   }
   const useLungePose = Boolean(
     hasLungeTex &&
+      f.equippedWeapon === 'native' &&
+      !f.carriedPropKind &&
       f.state === 'attack' &&
       f.activeStrikeHeavy &&
       f.activeStrikeKind !== 'extinguisher' &&
@@ -433,15 +478,19 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     v.lungeSprite.setVisible(useLungePose);
   }
 
-  // Crisp comic hit recoil tint (never turns entire silhouette into blinding solid white!)
+  // Crisp comic hit recoil tint + elemental status tints (never turns into blinding solid white!)
   const parts: Phaser.GameObjects.Image[] = [v.armBack, v.legBack, v.legFront, v.torso, v.head, v.armFront];
   if (v.lungeSprite) parts.push(v.lungeSprite);
 
   for (const part of parts) {
     if (f.hitFlashTimer > 0) {
       part.setTint(0xff5263);
-    } else if (f.slowTimer > 0) {
-      part.setTint(0x90e8ff);
+    } else if (f.shockedTimer > 0 || f.wetTimer > 0 || f.slowTimer > 0) {
+      part.setTint(f.shockedTimer > 0 ? 0x60a5fa : 0x90e8ff);
+    } else if (f.burnTimer > 0) {
+      part.setTint(0xfb923c);
+    } else if (f.tapedTimer > 0) {
+      part.setTint(0xfef08a);
     } else if (f.bossPhase2) {
       part.setTint(0xffb8bd);
     } else if (f.baseTint) {
@@ -715,8 +764,33 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     }
   }
 
+  const showCustomWpn =
+    f.equippedWeapon !== 'native' && !f.carriedPropKind && f.state !== 'downed' && f.state !== 'dead';
+  v.customWeaponSprite.setVisible(showCustomWpn);
+  if (showCustomWpn) {
+    const texKey = `wpn_${f.equippedWeapon}`;
+    if (v.customWeaponSprite.texture.key !== texKey && v.customWeaponSprite.scene.textures.exists(texKey)) {
+      v.customWeaponSprite.setTexture(texKey);
+    }
+    const swinging = f.state === 'attack';
+    const altSwing = f.comboStep % 2 === 0;
+    const isGun = f.equippedWeapon === 'laser' || f.equippedWeapon === 'tapegun';
+    if (swinging) {
+      v.customWeaponSprite
+        .setPosition(isGun ? 56 : 72, -132)
+        .setRotation(isGun ? (f.activeStrikeHeavy ? -0.05 : 0.02) : altSwing ? 0.95 : -0.75)
+        .setScale(f.equippedWeapon === 'katana' ? 1.25 : 1.08);
+    } else {
+      const bob = f.state === 'move' ? Math.sin(f.walkPhase) * 5 : Math.sin(f.animTime * 4) * 3;
+      v.customWeaponSprite
+        .setPosition(isGun ? 48 : 38, -130 + bob)
+        .setRotation(isGun ? -0.05 : -0.58)
+        .setScale(f.equippedWeapon === 'katana' ? 1.1 : 0.98);
+    }
+  }
+
   if (v.weapon && f.state !== 'attack') {
-    v.weapon.setVisible(f.state !== 'downed' && f.state !== 'dead');
+    v.weapon.setVisible(f.state !== 'downed' && f.state !== 'dead' && !showCustomWpn && !f.carriedPropKind);
     if (f.id === 'laozhang') {
       const bobK = f.state === 'move' ? Math.sin(f.walkPhase) * 6 : Math.sin(f.animTime * 4) * 3;
       v.weapon.setPosition(36, -132 + bobK).setRotation(f.state === 'move' ? -0.18 : -0.52).setScale(1.38);
@@ -727,7 +801,7 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     } else {
       v.weapon.setPosition(56, -122 + (f.state === 'move' ? Math.sin(f.walkPhase) * 6 : 0));
     }
-  } else if (v.weapon && useLungePose) {
+  } else if (v.weapon && (useLungePose || showCustomWpn)) {
     v.weapon.setVisible(false);
   }
 

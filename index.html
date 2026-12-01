@@ -91,7 +91,7 @@
               <div class="menu-right">
                 <div class="menu-title-block">
                   <div class="menu-title-row">
-                    <h1 class="game-title">暴走打工人 <span class="ver-pill">双线版 V7</span></h1>
+                    <h1 class="game-title">暴走打工人 <span class="ver-pill">神器版 V8</span></h1>
                     <button id="btn-open-shop" class="shop-entry-btn">
                       💰 N+1黑市 <span id="meta-coin-pill" class="coin-pill">0</span>
                     </button>
@@ -134,6 +134,10 @@
                   <h2 class="shop-title">工位黑市 & 黑历史陈列室</h2>
                 </div>
                 <div class="shop-wallet">💰 N+1 赔偿金：<span id="shop-coin-val">0</span></div>
+              </div>
+              <div class="shop-tabs">
+                <button id="tab-shop-meta" class="shop-tab-btn active">💪 黑市属性</button>
+                <button id="tab-shop-weapons" class="shop-tab-btn">⚔️ 生活职业武器库 (7把)</button>
               </div>
               <div id="shop-grid" class="shop-grid"></div>
               <div class="trophy-section">
@@ -210,7 +214,10 @@
                     <span id="hud-style-rank" class="style-rank hidden">B</span>
                     <span id="hud-score" class="score-val">0</span>
                   </div>
-                  <div id="hud-combo" class="combo-val hidden">COMBO x1</div>
+                  <div class="score-sub-row">
+                    <span id="hud-run-coins" class="hud-run-coins">💰 +0</span>
+                    <div id="hud-combo" class="combo-val hidden">COMBO x1</div>
+                  </div>
                 </div>
                 <div class="hud-tools">
                   <button id="btn-toggle-pad" class="icon-btn" title="虚拟摇杆开关">🎮</button>
@@ -222,9 +229,21 @@
 
             <div id="toast-banner" class="toast-banner hidden"></div>
 
+            <!-- 武器快捷栏 + 激光过热 + 本命奥义[R]状态 -->
+            <div id="weapon-bar" class="weapon-bar">
+              <div id="weapon-slots" class="weapon-slots"></div>
+              <div id="laser-heat-wrap" class="laser-heat-wrap hidden">
+                <span class="heat-lbl">枪管过热</span>
+                <div class="heat-track">
+                  <div id="laser-heat-fill" class="heat-fill"></div>
+                </div>
+              </div>
+              <button id="hud-sig-status" class="hud-sig-status" title="怒气100% + 连击25+ 后按 R 发动本命神器">🔒 [R]本命 (怒0% · 0/25)</button>
+            </div>
+
             <!-- 电脑端极简键位提示 -->
             <div id="pc-keys-bar" class="pc-keys-bar hidden">
-              WASD移动 · J连拳 / JJK派生技 · 跑动+J飞膝 · K绝技/拾折凳灭火器 · L闪避 · E半管震飞 · Space大招
+              WASD移动 · J轻击 / K重击抓投 · L闪避 · 1-7/Tab切武器 · E半管震飞 · Space大招 · R本命神器
             </div>
 
             <!-- 手机触控按钮层 -->
@@ -237,6 +256,12 @@
 
               <div class="action-zone">
                 <div class="rage-row">
+                  <button id="btn-switch-wpn" class="action-btn btn-switch-wpn">
+                    <span class="btn-main">🔄 换武器</span>
+                  </button>
+                  <button id="btn-sig-ult" class="action-btn btn-sig-ult hidden">
+                    <span class="btn-main">🌟 本命[R]</span>
+                  </button>
                   <button id="btn-half-rage" class="action-btn btn-half-rage hidden">
                     <span id="btn-half-rage-label" class="btn-main">拍桌震飞</span>
                   </button>
