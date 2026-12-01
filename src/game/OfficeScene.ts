@@ -208,6 +208,7 @@ export class OfficeScene extends Phaser.Scene {
   private routeBountyMult = 1;
   private killedHrBoss = false;
   private victoryTriggering = false;
+  private stateWatchdogTimer = 0;
 
   private nextId = 1;
   private rageValue = 0;
@@ -255,16 +256,26 @@ export class OfficeScene extends Phaser.Scene {
       cbs?.onLoadComplete();
       return;
     }
-    const onProgress = (val: number) => cbs?.onLoadProgress(Math.round(val * 100), '写字楼战斗素材');
-    const onFile = (file: Phaser.Loader.File) =>
-      cbs?.onLoadProgress(Math.round(this.load.progress * 100), file.key);
-    this.load.on('progress', onProgress);
-    this.load.on('fileprogress', onFile);
-    this.load.once('complete', () => {
+    const onProgress = (val: number) => {
+      const pct = Math.min(99, Math.max(5, Math.round(val * 100)));
+      const stageText =
+        pct < 30 ? '正在布置早高峰办公区' : pct < 65 ? '正在召唤打工人与上司' : '正在磨亮折凳与机械键盘';
+      cbs?.onLoadProgress(pct, stageText);
+    };
+    const finishLoad = () => {
       this.load.off('progress', onProgress);
-      this.load.off('fileprogress', onFile);
+      this.load.off('loaderror', onLoadErr);
       cbs?.onLoadComplete();
-    });
+    };
+    const onLoadErr = () => {
+      // Never lock loading screen if an optional asset flakes
+      if (this.load.totalToLoad <= this.load.totalComplete + this.load.totalFailed) {
+        finishLoad();
+      }
+    };
+    this.load.on('progress', onProgress);
+    this.load.on('loaderror', onLoadErr);
+    this.load.once('complete', finishLoad);
     preloadGameAssets(this);
   }
 
@@ -277,6 +288,10 @@ export class OfficeScene extends Phaser.Scene {
     this.profile = getCharacterById(this.startCfg.characterId);
 
     this.resetRunState();
+    this.events.once('shutdown', () => {
+      this.tweens.killAll();
+      this.time.removeAllEvents();
+    });
     this.worldWidth = 2400;
 
     this.cameras.main.setBounds(0, 0, this.worldWidth, VIRTUAL_H);
@@ -397,7 +412,10 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.props = this.props.filter((pr) => pr.id === 'carried_jug');
 
-    this.cameras.main.once('camerafadeoutcomplete', () => {
+    let switched = false;
+    const applySwitch = () => {
+      if (switched) return;
+      switched = true;
       this.currentBiome = biome;
       this.bgImage.setTexture(this.biomeToTexture(biome));
       if (resetPlayerPos) {
@@ -410,8 +428,11 @@ export class OfficeScene extends Phaser.Scene {
       sfx.setBgmIntensity(biome === 'night' || biome === 'rooftop');
       this.cameras.main.fadeIn(230, 12, 10, 18);
       onReady?.();
-    });
+    };
+    this.cameras.main.once('camerafadeoutcomplete', applySwitch);
+    this.cameras.main.fadeEffect.reset();
     this.cameras.main.fadeOut(210, 12, 10, 18);
+    this.time.delayedCall(290, applySwitch);
   }
 
   private spawnPlayer(): void {
@@ -421,7 +442,8 @@ export class OfficeScene extends Phaser.Scene {
       headNormal: 'rig_head_xiaowang',
       headRage: 'rig_head_xiaowang_rage',
       headHurt: 'rig_head_dizzy',
-      lungePoseTex: 'pose_xiaowang_punch'
+      lungePoseTex: 'pose_xiaowang_punch',
+      bodyWidthScale: 1.0
     };
 
     if (p.id === 'laozhang') {
@@ -429,7 +451,8 @@ export class OfficeScene extends Phaser.Scene {
         roleKey: 'laozhang',
         headNormal: 'rig_head_laozhang',
         headHurt: 'rig_head_laozhang_dizzy',
-        lungePoseTex: 'pose_laozhang_punch'
+        lungePoseTex: 'pose_laozhang_punch',
+        bodyWidthScale: 1.18
       };
     } else if (p.id === 'xiaoge') {
       rig = {
@@ -907,7 +930,7 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     if (this.hitStopTimer > 0) {
-      this.hitStopTimer -= rawDt;
+      this.hitStopTimer = Math.min(0.08, this.hitStopTimer - rawDt);
       this.updateParticles(rawDt);
       return;
     }
@@ -1020,16 +1043,32 @@ export class OfficeScene extends Phaser.Scene {
       }
     }
 
+    if (p.state === 'attack' || p.state === 'dodge' || p.state === 'hurt') {
+      this.stateWatchdogTimer += dt;
+      if (this.stateWatchdogTimer > 1.15) {
+        // Hard anti-freeze watchdog: never leave player stuck in action lock!
+        this.stateWatchdogTimer = 0;
+        p.state = p.grabbedTarget ? 'grabbing' : 'idle';
+        p.queuedAction = null;
+        p.stateTimer = 0;
+        p.visual.smearFist.setVisible(false);
+      }
+    } else {
+      this.stateWatchdogTimer = 0;
+    }
+
     if (p.state === 'attack') {
       p.stateTimer -= dt;
       p.gx += p.vx * dt;
       p.gy += p.vy * dt;
       p.vx *= Math.pow(0.05, dt);
-      this.checkPlayerActiveAttackHits();
+      if (p.activeStrikeKind !== 'slap_rush') {
+        this.checkPlayerActiveAttackHits();
+      }
 
       if (p.stateTimer <= 0) {
         p.visual.smearFist.setVisible(false);
-        if (p.visual.weapon) p.visual.weapon.setRotation(-0.35).setScale(0.95);
+        if (p.visual.weapon) p.visual.weapon.setRotation(-0.35).setScale(this.profile.id === 'laozhang' ? 1.38 : 0.95);
 
         const next = p.queuedAction;
         p.queuedAction = null;
@@ -1038,7 +1077,7 @@ export class OfficeScene extends Phaser.Scene {
         } else if (next === 'heavy') {
           this.handlePlayerHeavy();
         } else {
-          p.state = 'idle';
+          p.state = p.grabbedTarget ? 'grabbing' : 'idle';
         }
       }
     } else if (p.state === 'dodge') {
@@ -1138,13 +1177,21 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
+  private releaseGrabbedTarget(launchUp = true): void {
+    const p = this.player;
+    if (!p.grabbedTarget) return;
+    const t = p.grabbedTarget;
+    p.grabbedTarget = null;
+    p.grabHitCount = 0;
+    if (t.hp > 0 && t.state !== 'dead') {
+      t.state = launchUp ? 'juggle' : 'idle';
+      if (launchUp) t.vz = Math.max(t.vz, 220);
+    }
+  }
+
   private startPlayerDodge(mx: number, my: number): void {
     const p = this.player;
-    if (p.grabbedTarget) {
-      p.grabbedTarget.state = 'juggle';
-      p.grabbedTarget.vz = 150;
-      p.grabbedTarget = null;
-    }
+    this.releaseGrabbedTarget(true);
     p.visual.smearFist.setVisible(false);
     p.state = 'dodge';
     const invulnBonus = this.getStack('read_no_reply') * 0.14;
@@ -1206,8 +1253,14 @@ export class OfficeScene extends Phaser.Scene {
       const target = p.grabbedTarget;
       p.grabHitCount++;
       const mult = this.getPlayerDamageMultiplier();
-      // Pummel grabbed victim AND splash nearby enemies around!
-      this.applyDamageToEnemy(target, 26 * mult, p.grabHitCount >= 3, p.facing * 260, p.grabHitCount >= 3 ? 420 : 0);
+      p.state = 'attack';
+      p.activeStrikeKind = 'slap_rush';
+      p.activeStrikeHeavy = false;
+      p.stateTimer = 0.14;
+      p.vx = 0;
+      p.vy = 0;
+      p.attackHitIds.add('skip');
+      this.applyDamageToEnemy(target, 28 * mult, p.grabHitCount >= 3, p.facing * 260, p.grabHitCount >= 3 ? 420 : 0);
       for (const other of this.enemies) {
         if (other !== target && other.state !== 'dead' && other.state !== 'grabbed') {
           if (Math.abs(other.gx - p.gx) < 115 && Math.abs(other.gy - p.gy) < 62) {
@@ -1219,11 +1272,9 @@ export class OfficeScene extends Phaser.Scene {
       if (p.grabHitCount >= 3 || target.hp <= 0) {
         p.grabbedTarget = null;
         p.grabHitCount = 0;
-        p.state = 'attack';
         p.activeStrikeKind = 'heavy';
         p.activeStrikeHeavy = true;
         p.stateTimer = 0.22;
-        p.attackHitIds.add('skip');
         if (target.hp > 0) {
           target.state = 'thrown';
           target.gx = p.gx + p.facing * 58;
@@ -1233,7 +1284,9 @@ export class OfficeScene extends Phaser.Scene {
           target.vz = 260;
           target.attackHitIds.clear();
         }
-        this.spawnFloatingText(target.gx, target.gy - 220, '💥 三连摔飞！！', '#ffdf3b');
+        this.spawnFloatingText(target.gx, target.gy - 220, '💥 扇完三巴掌直接甩飞！！', '#ffdf3b');
+      } else {
+        this.spawnFloatingText(target.gx, target.gy - 225, `👋 啪！(${p.grabHitCount}/3)`, '#ffcc33');
       }
       return;
     }
@@ -1249,21 +1302,33 @@ export class OfficeScene extends Phaser.Scene {
       return;
     }
 
-    // Running / post-dodge flying knee strike!
+    // Running / post-dodge movement attack (Hero 1: Flying Knee; Hero 2: Keyboard Slide Charge)
     if (this.dodgeAttackWindow > 0 || this.runMomentumTimer > 0.16) {
       this.dodgeAttackWindow = 0;
       this.runMomentumTimer = 0;
       p.comboStep = 2;
       p.comboWindowTimer = 0.72;
       p.state = 'attack';
-      p.activeStrikeKind = 'fly_knee';
-      p.activeStrikeHeavy = false;
-      p.stateTimer = 0.24 / this.getAttackSpeedMultiplier();
-      p.vx = p.facing * 540;
+      if (this.profile.id === 'laozhang') {
+        p.activeStrikeKind = 'git_smash';
+        p.activeStrikeHeavy = true;
+        p.stateTimer = 0.28 / this.getAttackSpeedMultiplier();
+        p.vx = p.facing * 430;
+        p.attackHitIds.clear();
+        sfx.playKeyboardClack();
+        this.spawnSlashEffect('fx_code_slash', p.gx + p.facing * 95, p.gy - 115, p.facing, 1.35);
+        this.spawnFloatingText(p.gx, p.gy - 235, '⌨️ 暴力提交冲撞!', '#24d2ff');
+      } else {
+        p.activeStrikeKind = 'fly_knee';
+        p.activeStrikeHeavy = false;
+        p.stateTimer = 0.24 / this.getAttackSpeedMultiplier();
+        p.vx = p.facing * 540;
+        p.attackHitIds.clear();
+        sfx.playSwing(true);
+        this.spawnSlashEffect('fx_orange_arc', p.gx + p.facing * 85, p.gy - 115, p.facing, 1.15);
+        this.spawnFloatingText(p.gx, p.gy - 228, '⚡ 飞膝破盾突袭!', '#ff8c2b');
+      }
       p.vy = 0;
-      p.attackHitIds.clear();
-      sfx.playSwing(true);
-      this.spawnFloatingText(p.gx, p.gy - 228, '⚡ 飞膝突袭!', '#24d2ff');
       return;
     }
 
@@ -1285,27 +1350,59 @@ export class OfficeScene extends Phaser.Scene {
     p.comboStep = p.comboWindowTimer > 0 ? (p.comboStep % 4) + 1 : 1;
     p.comboWindowTimer = 0.72;
     p.state = 'attack';
-    p.activeStrikeKind = 'light';
-    p.activeStrikeHeavy = p.comboStep === 4;
-    p.stateTimer = (p.comboStep === 4 ? 0.26 : 0.17) / this.getAttackSpeedMultiplier();
-    p.vx = p.facing * (p.comboStep === 4 ? 210 : 115);
     p.vy = 0;
     p.attackHitIds.clear();
 
-    if (p.comboStep >= 3 && this.getStack('keycap_storm') > 0) {
-      this.fireKeycapMissiles();
+    if (this.profile.id === 'laozhang') {
+      // HERO #2 (格子衫老张): Wide Keyboard Cleave -> Ranged Keycap Volley -> Overhead Git Smash!
+      if (p.comboStep === 3) {
+        p.activeStrikeKind = 'code_shot';
+        p.activeStrikeHeavy = false;
+        p.stateTimer = 0.23 / this.getAttackSpeedMultiplier();
+        p.vx = p.facing * 75;
+        this.fireKeycapMissiles(true);
+        this.spawnFloatingText(p.gx, p.gy - 235, '⌨️ 青轴键帽连射！', '#70e8ff');
+        sfx.playKeyboardClack();
+      } else if (p.comboStep === 4) {
+        p.activeStrikeKind = 'git_smash';
+        p.activeStrikeHeavy = true;
+        p.stateTimer = 0.31 / this.getAttackSpeedMultiplier();
+        p.vx = p.facing * 200;
+        this.spawnSlashEffect('fx_code_slash', p.gx + p.facing * 120, p.gy - 110, p.facing, 1.55);
+        this.spawnShockwave(p.gx + p.facing * 135, p.gy, 175, 22 * this.getPlayerDamageMultiplier(), 0x24d2ff, true);
+        this.spawnFloatingText(p.gx, p.gy - 250, '💥 git push -f 重砸！！', '#24d2ff');
+        if (this.getStack('shadow_clone') > 0) this.spawnShadowCloneStrike();
+        sfx.playHit(true, this.combo, true);
+      } else {
+        p.activeStrikeKind = 'light';
+        p.activeStrikeHeavy = false;
+        p.stateTimer = 0.2 / this.getAttackSpeedMultiplier();
+        p.vx = p.facing * 105;
+        this.spawnSlashEffect('fx_code_slash', p.gx + p.facing * 95, p.gy - 118, p.facing, 1.15);
+        sfx.playKeyboardClack();
+      }
+      if (this.getStack('keycap_storm') > 0 && p.comboStep === 4) {
+        this.fireKeycapMissiles(true);
+      }
+      return;
     }
 
+    // HERO #1 (暴走小王): Fast 4-Hit Boxer Combo with Orange Fist Arcs!
+    p.activeStrikeKind = 'light';
+    p.activeStrikeHeavy = p.comboStep === 4;
+    p.stateTimer = (p.comboStep === 4 ? 0.26 : 0.16) / this.getAttackSpeedMultiplier();
+    p.vx = p.facing * (p.comboStep === 4 ? 225 : 120);
+
+    this.spawnSlashEffect('fx_orange_arc', p.gx + p.facing * 75, p.gy - 118, p.facing, p.comboStep === 4 ? 1.3 : 0.9);
+    if (p.comboStep >= 3 && this.getStack('keycap_storm') > 0) {
+      this.fireKeycapMissiles(false);
+    }
     if (p.comboStep === 4) {
       p.visual.smearFist.setVisible(true);
       if (this.getStack('shadow_clone') > 0) {
         this.spawnShadowCloneStrike();
       }
     }
-    if (p.visual.weapon) {
-      p.visual.weapon.setRotation(p.comboStep % 2 === 0 ? 0.9 : -0.75).setScale(1.18);
-    }
-
     sfx.playSwing(p.comboStep === 4);
   }
 
@@ -1349,6 +1446,7 @@ export class OfficeScene extends Phaser.Scene {
 
   private executeDizzyTarget(target: Fighter): void {
     const p = this.player;
+    this.releaseGrabbedTarget(true);
     p.facing = target.gx >= p.gx ? 1 : -1;
     p.gx = Phaser.Math.Linear(p.gx, target.gx - p.facing * 64, 0.85);
     p.gy = target.gy;
@@ -1361,10 +1459,15 @@ export class OfficeScene extends Phaser.Scene {
     p.vy = 0;
     p.attackHitIds.add('skip');
 
-    sfx.playRageBurst();
-    this.hitStopTimer = 0.08;
+    sfx.playHit(true, 10, this.profile.id === 'laozhang');
+    this.hitStopTimer = 0.075;
     this.cameras.main.shake(260, 0.014);
-    this.spawnFloatingText(target.gx, target.gy - 255, '💀 破防处决 · 左右开弓爆锤！！', '#ffdf3b');
+    this.spawnFloatingText(
+      target.gx,
+      target.gy - 255,
+      this.profile.id === 'laozhang' ? '⌨️ 删库处决 · 格式化大爆锤！！' : '💀 破防处决 · 左右开弓爆锤！！',
+      this.profile.id === 'laozhang' ? '#24d2ff' : '#ffdf3b'
+    );
     p.hp = Math.min(p.maxHp, p.hp + 15);
 
     const execDmg = (88 + this.getStack('boss_slayer') * 35) * this.getPlayerDamageMultiplier();
@@ -1377,22 +1480,39 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
-  private fireKeycapMissiles(): void {
+  private spawnSlashEffect(tex: 'fx_orange_arc' | 'fx_code_slash', gx: number, gy: number, facing: 1 | -1, scale = 1): void {
+    const arc = this.add
+      .image(gx, gy, tex)
+      .setScale(facing * scale, scale)
+      .setAlpha(0.92)
+      .setDepth(2150);
+    this.tweens.add({
+      targets: arc,
+      x: gx + facing * 34,
+      scaleX: facing * scale * 1.25,
+      scaleY: scale * 1.15,
+      alpha: 0,
+      duration: 145,
+      onComplete: () => arc.destroy()
+    });
+  }
+
+  private fireKeycapMissiles(wideFan = false): void {
     const p = this.player;
-    const angles = [-0.22, 0, 0.22];
+    const angles = wideFan ? [-0.26, -0.09, 0.09, 0.26] : [-0.2, 0, 0.2];
     for (const ang of angles) {
       const sprite = this.add
-        .image(p.gx + p.facing * 42, p.gy - 115, 'particle_keycap')
-        .setScale(1.45)
+        .image(p.gx + p.facing * 52, p.gy - 115, 'particle_keycap')
+        .setScale(wideFan ? 1.7 : 1.45)
         .setTint(0x24d2ff)
         .setDepth(2150);
       this.keycapMissiles.push({
         sprite,
-        gx: p.gx + p.facing * 42,
+        gx: p.gx + p.facing * 52,
         gy: p.gy,
-        vx: p.facing * Math.cos(ang) * 620,
+        vx: p.facing * Math.cos(ang) * (wideFan ? 720 : 620),
         vy: Math.sin(ang) * 260,
-        life: 0.9,
+        life: 0.95,
         hitIds: new Set()
       });
     }
@@ -1408,7 +1528,7 @@ export class OfficeScene extends Phaser.Scene {
     p.vy = 0;
     p.attackHitIds.clear();
     p.chairUses--;
-    sfx.playSwing(true);
+    sfx.playChairClang();
     if (p.chairUses <= 0) {
       p.carriedPropKind = null;
       this.spawnFloatingText(p.gx, p.gy - 235, '好折凳打折了！！', '#ffdf6b');
@@ -1602,9 +1722,10 @@ export class OfficeScene extends Phaser.Scene {
     const p = this.player;
     if (this.rageTimer > 0) return;
     if (this.rageValue < 50) {
-      this.callbacks.onToast(`血压满 50% 才能拍桌震飞！(当前 ${Math.round(this.rageValue)}%)`);
+      this.callbacks.onToast(`血压满 50% 才能放半怒震飞！(当前 ${Math.round(this.rageValue)}%)`);
       return;
     }
+    this.releaseGrabbedTarget(true);
     this.rageValue = Math.max(0, this.rageValue - 50);
     if (this.getStack('ctrl_a_vacuum') > 0) {
       this.applyCtrlAVacuum();
@@ -1619,12 +1740,18 @@ export class OfficeScene extends Phaser.Scene {
     p.attackHitIds.add('skip');
     sfx.playCtrlZ();
     this.cameras.main.shake(180, 0.011);
-    this.spawnFloatingText(p.gx, p.gy - 255, '💥 50% 半怒·拍桌震飞！！', '#ff8c2b');
-    this.spawnShockwave(p.gx, p.gy, 290, 32 * this.getPlayerDamageMultiplier(), 0xff8c2b, true);
+
+    if (this.profile.id === 'laozhang') {
+      this.spawnFloatingText(p.gx, p.gy - 255, '💻 Ctrl+Alt+Del 强行重启！！', '#24d2ff');
+      this.spawnShockwave(p.gx, p.gy, 320, 34 * this.getPlayerDamageMultiplier(), 0x24d2ff, true);
+    } else {
+      this.spawnFloatingText(p.gx, p.gy - 255, '💥 50% 半怒·拍桌震飞！！', '#ff8c2b');
+      this.spawnShockwave(p.gx, p.gy, 290, 32 * this.getPlayerDamageMultiplier(), 0xff8c2b, true);
+    }
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
-      if (Math.hypot(pr.gx - p.gx, pr.gy - p.gy) < 280) {
+      if (Math.hypot(pr.gx - p.gx, pr.gy - p.gy) < 310) {
         pr.sprite.destroy();
         pr.shadow.destroy();
         this.projectiles.splice(i, 1);
@@ -1761,8 +1888,8 @@ export class OfficeScene extends Phaser.Scene {
     const rangeX =
       p.activeStrikeKind === 'stomp'
         ? 105
-        : p.activeStrikeKind === 'chair' || p.activeStrikeKind === 'jjk_finisher'
-          ? 185
+        : p.activeStrikeKind === 'chair' || p.activeStrikeKind === 'jjk_finisher' || p.activeStrikeKind === 'git_smash'
+          ? 200
           : p.activeStrikeKind === 'extinguisher'
             ? 275
             : p.activeStrikeKind === 'fly_knee'
@@ -1771,18 +1898,19 @@ export class OfficeScene extends Phaser.Scene {
                 ? 155
                 : this.profile.attackRange + 55 + (p.activeStrikeHeavy ? 38 : 0);
     const rangeY =
-      p.activeStrikeKind === 'extinguisher' || p.activeStrikeKind === 'jjk_finisher' ? 76 : 62;
+      p.activeStrikeKind === 'extinguisher' || p.activeStrikeKind === 'jjk_finisher' || p.activeStrikeKind === 'git_smash'
+        ? 82
+        : 62;
     const minDx = p.activeStrikeKind === 'whirlwind' ? -135 : p.activeStrikeKind === 'stomp' ? -68 : -52;
 
-    // Hit destructible crates in swing arc
-    for (let c = this.crates.length - 1; c >= 0; c--) {
-      const cr = this.crates[c];
-      if (p.attackHitIds.has(cr.id)) continue;
+    // Hit destructible crates in swing arc (snapshot avoids mutation crash from chain explosions!)
+    for (const cr of [...this.crates]) {
+      if (!this.crates.includes(cr) || p.attackHitIds.has(cr.id)) continue;
       const dx = (cr.gx - p.gx) * p.facing;
       const dy = Math.abs(cr.gy - p.gy);
       if (dx >= minDx && dx <= rangeX + 20 && dy <= rangeY + 12) {
         p.attackHitIds.add(cr.id);
-        cr.hp -= p.activeStrikeHeavy || p.activeStrikeKind === 'jjk_finisher' ? 2 : 1;
+        cr.hp -= p.activeStrikeHeavy || p.activeStrikeKind === 'jjk_finisher' || p.activeStrikeKind === 'git_smash' ? 2 : 1;
         this.spawnImpactEffect(cr.gx, cr.gy - 36, false);
         sfx.playCrateBreak();
         this.tweens.add({
@@ -1792,7 +1920,8 @@ export class OfficeScene extends Phaser.Scene {
           yoyo: true
         });
         if (cr.hp <= 0) {
-          this.breakCrate(c);
+          const idx = this.crates.indexOf(cr);
+          if (idx !== -1) this.breakCrate(idx);
         }
       }
     }
@@ -1809,7 +1938,8 @@ export class OfficeScene extends Phaser.Scene {
         if (p.activeStrikeKind === 'stomp') dmg *= 0.95;
         else if (p.activeStrikeKind === 'chair') dmg *= 1.9;
         else if (p.activeStrikeKind === 'extinguisher') dmg *= 1.55;
-        else if (p.activeStrikeKind === 'fly_knee') dmg *= 1.45;
+        else if (p.activeStrikeKind === 'fly_knee') dmg *= 1.5;
+        else if (p.activeStrikeKind === 'git_smash') dmg *= 2.15;
         else if (p.activeStrikeKind === 'jjk_finisher') dmg *= 2.25;
         else if (p.activeStrikeKind === 'whirlwind') dmg *= 1.9;
         else if (p.activeStrikeKind === 'beauty') dmg *= 1.6;
@@ -1822,6 +1952,9 @@ export class OfficeScene extends Phaser.Scene {
         if (p.activeStrikeKind === 'extinguisher') {
           e.slowTimer = 3.5;
         }
+        if (p.activeStrikeKind === 'fly_knee' && e.armor > 0) {
+          e.armor = Math.max(0, e.armor - dmg * 1.1);
+        }
 
         const isLaunch =
           p.activeStrikeHeavy ||
@@ -1830,6 +1963,7 @@ export class OfficeScene extends Phaser.Scene {
           p.activeStrikeKind === 'chair' ||
           p.activeStrikeKind === 'extinguisher' ||
           p.activeStrikeKind === 'fly_knee' ||
+          p.activeStrikeKind === 'git_smash' ||
           p.activeStrikeKind === 'jjk_finisher' ||
           p.activeStrikeKind === 'whirlwind';
         const kbX =
@@ -1896,7 +2030,7 @@ export class OfficeScene extends Phaser.Scene {
         e.stateTimer = 3.6;
         e.vx = 0;
         this.bulletTimeTimer = 0.42;
-        sfx.playBossAlarm();
+        sfx.playShieldBreak();
         this.cameras.main.flash(150, 255, 220, 80);
         this.cameras.main.shake(220, 0.011);
         this.spawnFloatingText(e.gx, e.gy - 270, '💥 护盾破防！贴近按 K 贴脸处决！', '#ffdf3b');
@@ -1935,7 +2069,7 @@ export class OfficeScene extends Phaser.Scene {
     }
 
     if (launch || this.combo >= 8) {
-      this.hitStopTimer = launch ? 0.048 : 0.024;
+      this.hitStopTimer = Math.min(0.065, Math.max(this.hitStopTimer, launch ? 0.042 : 0.02));
       this.cameras.main.shake(launch ? 130 : 65, launch ? 0.0085 : 0.004);
     }
 
@@ -2000,81 +2134,118 @@ export class OfficeScene extends Phaser.Scene {
 
   private triggerRageBurst(): void {
     const p = this.player;
+    this.releaseGrabbedTarget(true);
     this.rageTimer = this.getRageDuration();
-    sfx.playRageBurst();
-    this.cameras.main.flash(220, 255, 110, 40);
-    this.cameras.main.shake(340, 0.015);
 
     const line = PLAYER_RAGE_LINES[Math.floor(Math.random() * PLAYER_RAGE_LINES.length)];
     this.showBanter(p, line, '#ffcc33', true);
 
     if (this.profile.id === 'xiaowang') {
-      // 从天而降的黄金如来神掌！
-      const dropX = p.gx + p.facing * 160;
-      const dropY = p.gy;
-      const palm = this.add.image(dropX, dropY - 560, 'fx_buddha_palm').setScale(1.75).setDepth(2300);
-      this.spawnFloatingText(dropX, dropY - 310, '🙏 如来神掌 · 拍桌消灾！', '#ffdf3b');
+      // 真·周星驰《功夫》从天而降如来神掌：天色转金暗 + 红掌警示 + 巨掌碾压地裂掌印！
+      sfx.playBuddhaPalm();
+      const dropX = Phaser.Math.Clamp(p.gx + p.facing * 185, this.arenaMinX + 180, this.arenaMaxX - 180);
+      const dropY = Phaser.Math.Clamp(p.gy, FLOOR_MIN_Y + 40, FLOOR_MAX_Y - 30);
+
+      const curtain = this.add.rectangle(VIRTUAL_W * 0.5, VIRTUAL_H * 0.5, VIRTUAL_W, VIRTUAL_H, 0x2a1400, 0.52)
+        .setScrollFactor(0)
+        .setDepth(2180);
+      const targetRing = this.add.ellipse(dropX, dropY, 440, 175, 0xffd700, 0.22).setDepth(dropY - 3);
+      targetRing.setStrokeStyle(5, 0xff4518, 0.9);
+
+      const palm = this.add.image(dropX, dropY - 760, 'fx_buddha_palm').setScale(1.42).setDepth(2350);
+      this.spawnFloatingText(dropX, dropY - 310, '🙏 一式 · 从天而降的如来神掌！！', '#ffdf3b');
+
       this.tweens.add({
         targets: palm,
-        y: dropY - 75,
-        scale: 1.25,
-        duration: 210,
+        y: dropY - 195,
+        scale: 1.52,
+        duration: 330,
         ease: 'Cubic.In',
         onComplete: () => {
-          this.cameras.main.shake(380, 0.018);
-          this.spawnShockwave(dropX, dropY, 640, 52 * this.getPlayerDamageMultiplier(), 0xffd700, true);
+          targetRing.destroy();
+          this.cameras.main.flash(220, 255, 225, 95);
+          this.cameras.main.shake(460, 0.022);
+
+          // Stamp massive smoking handprint crater onto floor!
+          const crater = this.add.image(dropX, dropY, 'fx_palm_crater').setScale(1.15).setDepth(dropY - 4);
           this.tweens.add({
-            targets: palm,
+            targets: crater,
             alpha: 0,
-            scale: 1.55,
-            duration: 650,
-            delay: 260,
-            onComplete: () => palm.destroy()
+            duration: 2800,
+            delay: 1800,
+            onComplete: () => crater.destroy()
+          });
+
+          for (const proj of this.projectiles) {
+            proj.sprite.destroy();
+            proj.shadow.destroy();
+          }
+          this.projectiles = [];
+          this.spawnShockwave(dropX, dropY, 680, 62 * this.getPlayerDamageMultiplier(), 0xffd700, true);
+
+          this.tweens.add({
+            targets: [palm, curtain],
+            alpha: 0,
+            duration: 580,
+            delay: 320,
+            onComplete: () => {
+              palm.destroy();
+              curtain.destroy();
+            }
           });
         }
       });
     } else if (this.profile.id === 'laozhang') {
-      // 狮吼功大喇叭 + 全屏蓝屏冲击波！
-      const mega = this.add.image(p.gx + p.facing * 75, p.gy - 145, 'prop_megaphone').setScale(1.1 * p.facing, 1.1).setDepth(2300);
-      this.spawnFloatingText(p.gx, p.gy - 270, '📢 狮吼功 · 删库下班！！', '#24d2ff');
+      // 真·格子衫老张 404蓝屏天劫：Windows蓝屏降临 + 10枚系统崩溃弹窗雨连环轰炸！
+      sfx.playBsodCrash();
+      const bsodCurtain = this.add.rectangle(VIRTUAL_W * 0.5, VIRTUAL_H * 0.5, VIRTUAL_W, VIRTUAL_H, 0x0048c4, 0.62)
+        .setScrollFactor(0)
+        .setDepth(2180);
+      const bsodMsg = this.add
+        .text(VIRTUAL_W * 0.5, 210, ':(\n你的公司遇到严重问题，必须强制下班\nSTOP CODE: 404_WORK_NOT_FOUND', {
+          fontSize: '26px',
+          fontStyle: 'bold',
+          fontFamily: 'monospace',
+          color: '#ffffff',
+          align: 'center',
+          stroke: '#001a4d',
+          strokeThickness: 6
+        })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(2190);
       this.tweens.add({
-        targets: mega,
-        scaleX: 1.5 * p.facing,
-        scaleY: 1.5,
+        targets: [bsodCurtain, bsodMsg],
         alpha: 0,
-        duration: 620,
-        onComplete: () => mega.destroy()
+        duration: 600,
+        delay: 1150,
+        onComplete: () => {
+          bsodCurtain.destroy();
+          bsodMsg.destroy();
+        }
       });
+
+      this.cameras.main.shake(380, 0.016);
+      this.spawnFloatingText(p.gx, p.gy - 280, '💻 404 蓝屏天劫 · 删库下班！！', '#70e8ff');
       for (const proj of this.projectiles) {
         proj.sprite.destroy();
         proj.shadow.destroy();
       }
       this.projectiles = [];
-      this.spawnShockwave(p.gx, p.gy, 680, 48 * this.getPlayerDamageMultiplier(), 0x24d2ff, true);
-    } else if (this.profile.id === 'xiaoge') {
-      // 无敌风火轮狂飙撞飞全场！
-      p.state = 'attack';
-      p.activeStrikeKind = 'whirlwind';
-      p.activeStrikeHeavy = true;
-      p.stateTimer = 0.72;
-      p.invulnTimer = 0.85;
-      p.vx = p.facing * 720;
-      p.vy = 0;
-      p.attackHitIds.clear();
-      this.spawnFloatingText(p.gx, p.gy - 270, '🔥 无敌风火轮 · 不超时！！', '#ffcc33');
-      this.spawnShockwave(p.gx, p.gy, 420, 32 * this.getPlayerDamageMultiplier(), 0xffcc33, true);
-    } else {
-      // 毒舌阿美：全屏天降终稿.psd轰炸！
-      this.spawnFloatingText(p.gx, p.gy - 270, '💣 终稿_打死不改.psd 轰炸！！', '#e882ff');
       for (let i = 0; i < 10; i++) {
-        const bx = Phaser.Math.Clamp(this.camX + 90 + (i * 115) + (Math.random() - 0.5) * 40, this.arenaMinX + 60, this.arenaMaxX - 60);
-        const by = FLOOR_MIN_Y + 35 + Math.random() * 140;
-        const gz = 340 + i * 55;
-        const shadow = this.add.image(bx, by, 'tex_shadow').setScale(0.55).setDepth(by - 2);
-        const sprite = this.add.image(bx, by - gz, 'proj_psd').setScale(1.1).setDepth(2300);
-        this.psdBombs.push({ sprite, shadow, gx: bx, gy: by, gz, vz: -120, exploded: false });
+        const bx = Phaser.Math.Clamp(this.camX + 105 + i * 112 + (Math.random() - 0.5) * 35, this.arenaMinX + 70, this.arenaMaxX - 70);
+        const by = FLOOR_MIN_Y + 35 + Math.random() * 145;
+        const gz = 310 + i * 65;
+        const shadow = this.add.image(bx, by, 'tex_shadow').setScale(0.7).setDepth(by - 2);
+        const sprite = this.add.image(bx, by - gz, 'fx_bsod_popup').setScale(0.95).setDepth(2300);
+        this.psdBombs.push({ sprite, shadow, gx: bx, gy: by, gz, vz: -160, exploded: false });
       }
-      this.spawnShockwave(p.gx, p.gy, 420, 26 * this.getPlayerDamageMultiplier(), 0xc850ff, true);
+      this.spawnShockwave(p.gx, p.gy, 620, 44 * this.getPlayerDamageMultiplier(), 0x24d2ff, true);
+    } else {
+      sfx.playRageBurst();
+      this.cameras.main.flash(220, 255, 110, 40);
+      this.cameras.main.shake(340, 0.015);
+      this.spawnShockwave(p.gx, p.gy, 520, 45 * this.getPlayerDamageMultiplier(), 0xffcc33, true);
     }
   }
 
@@ -2097,10 +2268,11 @@ export class OfficeScene extends Phaser.Scene {
       onComplete: () => ring.destroy()
     });
 
-    for (let c = this.crates.length - 1; c >= 0; c--) {
-      const cr = this.crates[c];
+    for (const cr of [...this.crates]) {
+      if (!this.crates.includes(cr)) continue;
       if (Math.hypot(cr.gx - gx, (cr.gy - gy) * 1.5) <= radius) {
-        this.breakCrate(c);
+        const idx = this.crates.indexOf(cr);
+        if (idx !== -1) this.breakCrate(idx);
       }
     }
 
@@ -2389,6 +2561,7 @@ export class OfficeScene extends Phaser.Scene {
       if (e.aiCooldown <= 0 && Math.abs(dxToPlayer) < 115 && Math.abs(p.gy - e.gy) < 34) {
         e.state = 'windup';
         e.stateTimer = 0.36;
+        sfx.playTelegraphAlert();
         if (Math.random() < 0.3) {
           this.showBanter(e, ATTACK_BANTERS[Math.floor(Math.random() * ATTACK_BANTERS.length)], '#ffe399');
         }
@@ -2409,11 +2582,7 @@ export class OfficeScene extends Phaser.Scene {
     p.vx = kbX;
     p.visual.smearFist.setVisible(false);
 
-    if (p.grabbedTarget) {
-      p.grabbedTarget.state = 'juggle';
-      p.grabbedTarget.vz = 150;
-      p.grabbedTarget = null;
-    }
+    this.releaseGrabbedTarget(true);
 
     if (this.rageTimer <= 0) {
       this.addRage(12 * (1 + this.getStack('high_pressure') * 0.4));
@@ -2822,9 +2991,10 @@ export class OfficeScene extends Phaser.Scene {
       bomb.shadow.setPosition(bomb.gx, bomb.gy);
       if (bomb.gz <= 0 && !bomb.exploded) {
         bomb.exploded = true;
-        sfx.playHit(true, 4, false);
+        const isBsod = bomb.sprite.texture.key === 'fx_bsod_popup';
+        sfx.playHit(true, 4, isBsod);
         this.spawnImpactEffect(bomb.gx, bomb.gy - 35, true);
-        this.spawnShockwave(bomb.gx, bomb.gy, 145, 32 * this.getPlayerDamageMultiplier(), 0xc850ff, true);
+        this.spawnShockwave(bomb.gx, bomb.gy, 155, 34 * this.getPlayerDamageMultiplier(), isBsod ? 0x24d2ff : 0xc850ff, true);
         bomb.sprite.destroy();
         bomb.shadow.destroy();
         this.psdBombs.splice(i, 1);

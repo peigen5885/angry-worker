@@ -101,7 +101,10 @@ export interface Fighter {
     | 'fly_knee'
     | 'jjk_finisher'
     | 'half_rage'
-    | 'execute';
+    | 'execute'
+    | 'git_smash'
+    | 'code_shot'
+    | 'slap_rush';
 
   grabbedTarget: Fighter | null;
   grabHitCount: number;
@@ -188,7 +191,7 @@ export function createFighterVisual(
 
   let weapon: Phaser.GameObjects.Image | undefined;
   if (opts.weaponType === 'keyboard') {
-    weapon = scene.add.image(56, -122, 'prop_keyboard').setScale(0.95).setRotation(-0.35);
+    weapon = scene.add.image(42, -132, 'prop_keyboard').setScale(1.38).setRotation(-0.48);
   } else if (opts.weaponType === 'stylus') {
     weapon = scene.add.image(44, -144, 'prop_stylus').setScale(0.95).setRotation(-0.55);
   } else if (opts.weaponType === 'box') {
@@ -421,7 +424,10 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       v.head.setAngle(-4 + swing * 4);
       v.head.setY(-155 - bob * 5);
       liftY -= bob * 10;
-      bodyAngle = speedMag > 290 ? 7 : 3;
+      bodyAngle = speedMag > 290 ? (f.id === 'laozhang' ? 14 : 7) : f.id === 'laozhang' ? 8 : 3;
+      if (v.weapon && f.id === 'laozhang') {
+        v.weapon.setPosition(44, -126 - bob * 4).setRotation(-0.12 + swing * 0.14).setScale(1.38);
+      }
       void freq;
     }
   } else if (f.state === 'windup' || f.state === 'boss_windup') {
@@ -436,6 +442,27 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       v.torso.setAngle(22);
       v.armFront.setPosition((46 + flurry * 12) * bw, -148).setAngle(-50 + flurry * 25).setScale(1.42);
       v.armBack.setPosition((38 - flurry * 10) * bw, -142).setAngle(-35 - flurry * 25).setScale(1.3);
+    } else if (f.activeStrikeKind === 'git_smash') {
+      // Bulky Laozhang overhead two-handed keyboard smash!
+      bodyAngle = 16;
+      v.torso.setAngle(24);
+      v.armFront.setPosition(42 * bw, -118).setAngle(-18).setScale(1.35);
+      v.armBack.setPosition(34 * bw, -122).setAngle(-10);
+      if (v.weapon) {
+        v.weapon.setPosition(88, -82).setRotation(1.18).setScale(1.78);
+      }
+    } else if (f.activeStrikeKind === 'code_shot') {
+      bodyAngle = -6;
+      v.torso.setAngle(-8);
+      v.armFront.setPosition(44 * bw, -144).setAngle(-42).setScale(1.25);
+      if (v.weapon) {
+        v.weapon.setPosition(76, -138).setRotation(0.05).setScale(1.55);
+      }
+    } else if (f.activeStrikeKind === 'slap_rush') {
+      const alt = Math.floor(f.animTime * 28) % 2 === 0;
+      bodyAngle = 10;
+      v.armFront.setPosition(52 * bw, -146).setAngle(alt ? -48 : 18).setScale(1.35);
+      v.armBack.setPosition(40 * bw, -142).setAngle(alt ? 15 : -45);
     } else if (f.activeStrikeKind === 'whirlwind') {
       bodyAngle = (f.animTime * 980) % 360;
       v.legFront.setAngle(48);
@@ -468,7 +495,10 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       v.armBack.setAngle(48);
       v.armFront.setPosition((alt ? 48 : 40) * bw, -144).setAngle(-34).setScale(alt ? 1.35 : 1.18);
       if (v.weapon) {
-        if (f.id === 'amei') {
+        if (f.id === 'laozhang') {
+          const swingAng = alt ? 1.15 : -0.85;
+          v.weapon.setPosition(92, -118).setRotation(swingAng).setScale(1.62);
+        } else if (f.id === 'amei') {
           v.weapon.setPosition(82, -138).setRotation(0.42).setScale(1.15);
         } else if (f.id === 'xiaoge') {
           v.weapon.setPosition(-28, -138);
@@ -537,7 +567,10 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
 
   if (v.weapon && f.state !== 'attack') {
     v.weapon.setVisible(f.state !== 'downed' && f.state !== 'dead');
-    if (f.id === 'amei') {
+    if (f.id === 'laozhang') {
+      const bobK = f.state === 'move' ? Math.sin(f.walkPhase) * 6 : Math.sin(f.animTime * 4) * 3;
+      v.weapon.setPosition(36, -132 + bobK).setRotation(f.state === 'move' ? -0.18 : -0.52).setScale(1.38);
+    } else if (f.id === 'amei') {
       v.weapon.setPosition(44, -144 + (f.state === 'move' ? Math.sin(f.walkPhase) * 4 : 0)).setRotation(-0.55).setScale(0.95);
     } else if (f.id === 'xiaoge') {
       v.weapon.setPosition(-30, -138 + (f.state === 'move' ? Math.sin(f.walkPhase) * 4 : 0)).setRotation(-0.18).setScale(0.46);

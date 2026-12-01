@@ -280,7 +280,12 @@ function renderCharacters(): void {
     `;
     card.addEventListener('click', () => {
       if (!ch.unlocked) {
-        showToast('该打工人即将解锁！');
+        bestRecordText.textContent = `🚧 「${ch.name}」正在从零重铸机制，先体验暴走小王 / 格子衫老张！`;
+        bestRecordText.style.color = '#ffcc33';
+        window.setTimeout(() => {
+          bestRecordText.style.color = '';
+          renderBestRecord();
+        }, 2500);
         return;
       }
       selectedCharId = ch.id;
@@ -322,7 +327,7 @@ const LOADING_TIPS = [
 const callbacks: SceneCallbacks = {
   onLoadProgress: (pct: number, fileLabel: string) => {
     loadingOverlay.classList.remove('hidden');
-    loadingTitle.textContent = `正在搬运写字楼 (${pct}%) · ${fileLabel}`;
+    loadingTitle.textContent = `${fileLabel}（${pct}%）`;
     loadingBarFill.style.width = `${Math.max(8, pct)}%`;
   },
 
@@ -594,6 +599,9 @@ window.setTimeout(syncViewportLayout, 50);
 syncViewportLayout();
 
 function launchBattle(): void {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
   const p = getCharacterById(selectedCharId);
   hudAvatarImg.src = HEAD_MAP[p.id] ?? './assets/rig/head_xiaowang.png';
   hudAvatarImg.style.background = p.badgeColor;

@@ -1,8 +1,30 @@
+const AUDIO_FILES = {
+  punch_light: './assets/audio/punch_light.wav',
+  punch_heavy: './assets/audio/punch_heavy.wav',
+  keyboard_clack: './assets/audio/keyboard_clack.wav',
+  chair_clang: './assets/audio/chair_clang.wav',
+  buddha_palm: './assets/audio/buddha_palm.wav',
+  bsod_crash: './assets/audio/bsod_crash.wav',
+  shield_break: './assets/audio/shield_break.wav',
+  telegraph_alert: './assets/audio/telegraph_alert.wav',
+  bgm_office: './assets/audio/bgm_office.wav',
+  bgm_boss: './assets/audio/bgm_boss.wav'
+} as const;
+
+type AudioKey = keyof typeof AUDIO_FILES;
+
 class ArcadeSfx {
   private ctx: AudioContext | null = null;
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
+  private buffers = new Map<AudioKey, AudioBuffer>();
+  private loadingStarted = false;
+
+  private bgmPlaying = false;
   private bgmIntense = false;
+  private bgmSource: AudioBufferSourceNode | null = null;
+  private bgmGain: GainNode | null = null;
+  private bgmCurrentTrack: 'bgm_office' | 'bgm_boss' | null = null;
+  private fallbackTimer: number | null = null;
+
   public muted = false;
 
   constructor() {
@@ -15,7 +37,8 @@ class ArcadeSfx {
 
   public unlock(): void {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
@@ -23,6 +46,55 @@ class ArcadeSfx {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+    if (this.ctx && !this.loadingStarted) {
+      this.loadingStarted = true;
+      void this.loadAllBuffers();
+    }
+  }
+
+  private async loadAllBuffers(): Promise<void> {
+    if (!this.ctx) return;
+    await Promise.all(
+      (Object.keys(AUDIO_FILES) as AudioKey[]).map(async (key) => {
+        try {
+          const res = await fetch(AUDIO_FILES[key]);
+          if (!res.ok) return;
+          const arr = await res.arrayBuffer();
+          if (!this.ctx) return;
+          const decoded = await this.ctx.decodeAudioData(arr);
+          this.buffers.set(key, decoded);
+          if (this.bgmPlaying && (key === 'bgm_office' || key === 'bgm_boss') && !this.bgmSource) {
+            this.syncBgmSource();
+          }
+        } catch {
+          // Graceful fallback if offline/blocked
+        }
+      })
+    );
+  }
+
+  private playBuffer(key: AudioKey, volume = 0.7, rate = 1.0): boolean {
+    const ctx = this.ready();
+    const buf = this.buffers.get(key);
+    if (!ctx || !buf) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    src.connect(gain).connect(ctx.destination);
+    src.start(ctx.currentTime);
+    return true;
+  }
+
+  private duckBgm(duckTo = 0.08, durationSec = 0.85): void {
+    if (!this.ctx || !this.bgmGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const targetVol = this.bgmIntense ? 0.3 : 0.24;
+    this.bgmGain.gain.cancelScheduledValues(now);
+    this.bgmGain.gain.setValueAtTime(this.bgmGain.gain.value, now);
+    this.bgmGain.gain.linearRampToValueAtTime(duckTo, now + 0.04);
+    this.bgmGain.gain.linearRampToValueAtTime(targetVol, now + durationSec);
   }
 
   public toggleMute(): boolean {
@@ -39,73 +111,66 @@ class ArcadeSfx {
   }
 
   public startBgm(intense = false): void {
+    this.bgmPlaying = true;
     this.bgmIntense = intense;
-    if (this.bgmTimer !== null) return;
     this.unlock();
-    const tick = (): void => {
-      if (!this.muted && this.ctx) {
-        const now = this.ctx.currentTime;
-        const step = this.bgmStep % 16;
-        // Arcade Funk/Rock Kick on 0, 4, 8, 10, 12
-        if (step === 0 || step === 4 || step === 8 || step === 10 || step === 12) {
-          const kick = this.ctx.createOscillator();
-          const kg = this.ctx.createGain();
-          kick.type = 'sine';
-          kick.frequency.setValueAtTime(118, now);
-          kick.frequency.exponentialRampToValueAtTime(40, now + 0.09);
-          kg.gain.setValueAtTime(0.09, now);
-          kg.gain.exponentialRampToValueAtTime(0.002, now + 0.1);
-          kick.connect(kg).connect(this.ctx.destination);
-          kick.start(now);
-          kick.stop(now + 0.11);
-        }
-        // Snare crack on 4 and 12
-        if (step === 4 || step === 12) {
-          const osc = this.ctx.createOscillator();
-          const sg = this.ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(220, now);
-          osc.frequency.exponentialRampToValueAtTime(110, now + 0.06);
-          sg.gain.setValueAtTime(0.055, now);
-          sg.gain.exponentialRampToValueAtTime(0.002, now + 0.07);
-          osc.connect(sg).connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.08);
-        }
-        // Funk synth bassline riff
-        const bassPattern = this.bgmIntense
-          ? [110, 110, 146.8, 130.8, 110, 0, 164.8, 146.8, 98, 98, 130.8, 110, 146.8, 164.8, 196, 164.8]
-          : [98, 0, 110, 130.8, 98, 0, 146.8, 130.8, 87.3, 0, 98, 110, 130.8, 0, 146.8, 110];
-        const note = bassPattern[step];
-        if (note > 0) {
-          const bass = this.ctx.createOscillator();
-          const filter = this.ctx.createBiquadFilter();
-          const bg = this.ctx.createGain();
-          bass.type = 'sawtooth';
-          bass.frequency.setValueAtTime(note, now);
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(this.bgmIntense ? 720 : 520, now);
-          bg.gain.setValueAtTime(0.045, now);
-          bg.gain.exponentialRampToValueAtTime(0.002, now + 0.14);
-          bass.connect(filter).connect(bg).connect(this.ctx.destination);
-          bass.start(now);
-          bass.stop(now + 0.15);
-        }
-        this.bgmStep++;
+    this.syncBgmSource();
+  }
+
+  private syncBgmSource(): void {
+    if (!this.bgmPlaying || this.muted || !this.ctx) return;
+    const desired: 'bgm_office' | 'bgm_boss' = this.bgmIntense ? 'bgm_boss' : 'bgm_office';
+    if (this.bgmSource && this.bgmCurrentTrack === desired) return;
+
+    const buf = this.buffers.get(desired) ?? this.buffers.get('bgm_office');
+    if (buf) {
+      if (this.fallbackTimer !== null) {
+        window.clearTimeout(this.fallbackTimer);
+        this.fallbackTimer = null;
       }
-      this.bgmTimer = window.setTimeout(tick, this.bgmIntense ? 112 : 132);
-    };
-    tick();
+      if (this.bgmSource) {
+        try {
+          this.bgmSource.stop();
+        } catch {
+          // already stopped
+        }
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = this.ctx.createGain();
+      gain.gain.value = this.bgmIntense ? 0.3 : 0.24;
+      src.connect(gain).connect(this.ctx.destination);
+      src.start(this.ctx.currentTime);
+      this.bgmSource = src;
+      this.bgmGain = gain;
+      this.bgmCurrentTrack = desired;
+    }
   }
 
   public setBgmIntensity(intense: boolean): void {
+    if (this.bgmIntense === intense) return;
     this.bgmIntense = intense;
+    if (this.bgmPlaying) {
+      this.syncBgmSource();
+    }
   }
 
   public stopBgm(): void {
-    if (this.bgmTimer !== null) {
-      window.clearTimeout(this.bgmTimer);
-      this.bgmTimer = null;
+    this.bgmPlaying = false;
+    this.bgmCurrentTrack = null;
+    if (this.bgmSource) {
+      try {
+        this.bgmSource.stop();
+      } catch {
+        // ignore
+      }
+      this.bgmSource = null;
+      this.bgmGain = null;
+    }
+    if (this.fallbackTimer !== null) {
+      window.clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = null;
     }
   }
 
@@ -120,7 +185,7 @@ class ArcadeSfx {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const dur = heavy ? 0.14 : 0.09;
+    const dur = heavy ? 0.14 : 0.085;
     const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < data.length; i++) {
@@ -129,77 +194,85 @@ class ArcadeSfx {
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
-
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(heavy ? 450 : 750, now);
-    filter.frequency.exponentialRampToValueAtTime(heavy ? 180 : 320, now + dur);
+    filter.frequency.setValueAtTime(heavy ? 450 : 760, now);
+    filter.frequency.exponentialRampToValueAtTime(heavy ? 160 : 310, now + dur);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(heavy ? 0.25 : 0.16, now);
+    gain.gain.setValueAtTime(heavy ? 0.24 : 0.15, now);
     gain.gain.exponentialRampToValueAtTime(0.01, now + dur);
-
     src.connect(filter).connect(gain).connect(ctx.destination);
     src.start(now);
   }
 
   public playHit(heavy = false, combo = 1, keyboard = false): void {
+    const jitter = 0.94 + Math.random() * 0.12 + Math.min(0.14, combo * 0.008);
+    if (keyboard) {
+      if (this.playBuffer('keyboard_clack', heavy ? 0.78 : 0.62, jitter)) {
+        if (heavy) this.playBuffer('punch_heavy', 0.55, 0.95);
+        return;
+      }
+    } else if (heavy) {
+      if (this.playBuffer('punch_heavy', 0.85, 0.95 + Math.random() * 0.1)) {
+        this.duckBgm(0.12, 0.35);
+        return;
+      }
+    } else if (this.playBuffer('punch_light', 0.72, jitter)) {
+      return;
+    }
+
+    // Fallback synth while buffers decode
     const ctx = this.ready();
     if (!ctx) return;
-
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-
-    const pitchBoost = Math.min(1.5, 1 + combo * 0.018);
     osc.type = keyboard ? 'square' : 'triangle';
-    osc.frequency.setValueAtTime((heavy ? 150 : 210) * pitchBoost, now);
+    osc.frequency.setValueAtTime((heavy ? 150 : 210) * jitter, now);
     osc.frequency.exponentialRampToValueAtTime(42, now + (heavy ? 0.16 : 0.09));
-
-    gain.gain.setValueAtTime(heavy ? 0.42 : 0.28, now);
+    gain.gain.setValueAtTime(heavy ? 0.4 : 0.26, now);
     gain.gain.exponentialRampToValueAtTime(0.01, now + (heavy ? 0.17 : 0.1));
-
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + (heavy ? 0.18 : 0.11));
+  }
 
-    if (keyboard) {
-      this.playKeyboardClack();
-    } else {
-      // Crisp slap noise transient
-      const dur = 0.05;
-      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-      const ch = buf.getChannelData(0);
-      for (let i = 0; i < ch.length; i++) {
-        ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / ch.length, 2);
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = buf;
-      const ng = ctx.createGain();
-      ng.gain.setValueAtTime(heavy ? 0.28 : 0.18, now);
-      ng.gain.exponentialRampToValueAtTime(0.01, now + dur);
-      noise.connect(ng).connect(ctx.destination);
-      noise.start(now);
+  public playChairClang(): void {
+    if (this.playBuffer('chair_clang', 0.82, 0.95 + Math.random() * 0.1)) {
+      this.duckBgm(0.12, 0.3);
+      return;
+    }
+    this.playHit(true, 1, false);
+  }
+
+  public playBuddhaPalm(): void {
+    this.duckBgm(0.04, 1.5);
+    if (!this.playBuffer('buddha_palm', 0.95, 1.0)) {
+      this.playRageBurst();
     }
   }
 
-  public playKeyboardClack(): void {
-    const ctx = this.ready();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    for (let i = 0; i < 2; i++) {
-      const t = now + i * 0.028;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(1100 + i * 320, t);
-      osc.frequency.exponentialRampToValueAtTime(300, t + 0.03);
-      g.gain.setValueAtTime(0.11, t);
-      g.gain.exponentialRampToValueAtTime(0.005, t + 0.035);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.04);
+  public playBsodCrash(): void {
+    this.duckBgm(0.05, 1.1);
+    if (!this.playBuffer('bsod_crash', 0.9, 1.0)) {
+      this.playRageBurst();
     }
+  }
+
+  public playShieldBreak(): void {
+    this.duckBgm(0.08, 0.55);
+    if (!this.playBuffer('shield_break', 0.88, 1.0)) {
+      this.playBossAlarm();
+    }
+  }
+
+  public playTelegraphAlert(): void {
+    this.playBuffer('telegraph_alert', 0.45, 0.96 + Math.random() * 0.08);
+  }
+
+  public playKeyboardClack(): void {
+    if (this.playBuffer('keyboard_clack', 0.65, 0.92 + Math.random() * 0.18)) return;
   }
 
   public playCtrlZ(): void {
@@ -221,6 +294,7 @@ class ArcadeSfx {
   public playRageBurst(): void {
     const ctx = this.ready();
     if (!ctx) return;
+    this.duckBgm(0.08, 0.7);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -272,20 +346,7 @@ class ArcadeSfx {
   }
 
   public playCrateBreak(): void {
-    const ctx = this.ready();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const dur = 0.18;
-    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.005, now + dur);
-    src.connect(g).connect(ctx.destination);
-    src.start(now);
+    if (this.playBuffer('punch_heavy', 0.58, 1.25)) return;
   }
 
   public playFoamSpray(): void {
@@ -316,7 +377,7 @@ class ArcadeSfx {
     const g = ctx.createGain();
     osc.type = 'square';
     osc.frequency.setValueAtTime(pitch, now);
-    g.gain.setValueAtTime(0.08, now);
+    g.gain.setValueAtTime(0.07, now);
     g.gain.exponentialRampToValueAtTime(0.002, now + 0.055);
     osc.connect(g).connect(ctx.destination);
     osc.start(now);

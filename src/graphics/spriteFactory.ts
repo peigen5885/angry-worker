@@ -101,7 +101,8 @@ export function preloadGameAssets(scene: Phaser.Scene): void {
 
   // Props & Kung-Fu FX
   scene.load.image('fx_giant_fist', './assets/fx/giant_fist.png');
-  scene.load.image('fx_buddha_palm', './assets/fx/buddha_palm.png');
+  scene.load.image('fx_buddha_palm', './assets/fx/buddha_palm_true.png');
+  scene.load.image('fx_palm_crater', './assets/fx/palm_crater.png');
   scene.load.image('prop_coffee', './assets/props/coffee.png');
   scene.load.image('prop_waterjug', './assets/props/waterjug.png');
   scene.load.image('prop_chair', './assets/props/chair.png');
@@ -230,6 +231,59 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.fillStyle = '#ffdf3b';
     ctx.font = '900 14px sans-serif';
     ctx.fillText('锅!', 25, 35);
+  });
+
+  // Hero 1 (Xiaowang) Orange Fist Slash Crescent
+  createCanvasTex(scene, 'fx_orange_arc', 130, 140, (ctx) => {
+    ctx.fillStyle = 'rgba(255, 110, 28, 0.88)';
+    ctx.strokeStyle = '#ffea75';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(20, 12);
+    ctx.quadraticCurveTo(126, 70, 20, 128);
+    ctx.quadraticCurveTo(80, 70, 20, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // Hero 2 (Laozhang) Cyan Cyber Code Arc Slash
+  createCanvasTex(scene, 'fx_code_slash', 150, 150, (ctx) => {
+    ctx.fillStyle = 'rgba(36, 210, 255, 0.85)';
+    ctx.strokeStyle = '#d4fbff';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(18, 15);
+    ctx.quadraticCurveTo(142, 75, 18, 135);
+    ctx.quadraticCurveTo(96, 75, 18, 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#111827';
+    ctx.font = '900 14px monospace';
+    ctx.fillText('0101', 64, 62);
+    ctx.fillText('</>', 70, 92);
+  });
+
+  // Hero 2 (Laozhang) 404 BSOD Sky-Drop Error Popup!
+  createCanvasTex(scene, 'fx_bsod_popup', 176, 122, (ctx) => {
+    ctx.fillStyle = '#0057d9';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 5;
+    drawRoundedRect(ctx, 4, 4, 168, 114, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#003a96';
+    ctx.fillRect(8, 8, 160, 24);
+    ctx.fillStyle = '#fff';
+    ctx.font = '900 13px monospace';
+    ctx.fillText('SYSTEM CRASH :(', 16, 25);
+    ctx.fillStyle = '#7ef9ff';
+    ctx.font = '900 26px monospace';
+    ctx.fillText('404 ERROR', 18, 66);
+    ctx.fillStyle = '#ffe55c';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('已强行删库 下班生效!', 18, 96);
   });
 
   createCanvasTex(scene, 'fx_impact', 110, 110, (ctx) => {
