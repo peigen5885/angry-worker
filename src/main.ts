@@ -1,17 +1,15 @@
 import Phaser from 'phaser';
 import './style.css';
 import { sfx } from './audio/sfx';
-import { STORY_SLIDES } from './data/banter';
 import { CHARACTERS, getCharacterById } from './data/characters';
 import { HudSnapshot, OfficeScene, SceneCallbacks } from './game/OfficeScene';
 import { InputManager } from './input/InputManager';
-import { GameMode, RunSummary, UpgradeDef } from './types';
+import { DialogLine, GameMode, RunSummary, UpgradeDef } from './types';
 
 const inputMgr = new InputManager();
 
 let selectedMode: GameMode = 'story';
 let selectedCharId = 'xiaowang';
-let storySlideIdx = 0;
 
 const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 let showVirtualPad = isTouchDevice;
@@ -29,12 +27,11 @@ const characterGrid = document.getElementById('character-grid')!;
 const bestRecordText = document.getElementById('best-record-text')!;
 const btnStartGame = document.getElementById('btn-start-game')!;
 
-const storyOverlay = document.getElementById('story-overlay')!;
-const storyStepBadge = document.getElementById('story-step-badge')!;
-const storySpeaker = document.getElementById('story-speaker')!;
-const storyText = document.getElementById('story-text')!;
-const btnStorySkip = document.getElementById('btn-story-skip')!;
-const btnStoryNext = document.getElementById('btn-story-next')!;
+const dialogOverlay = document.getElementById('dialog-overlay')!;
+const dialogAvatar = document.getElementById('dialog-avatar') as HTMLImageElement;
+const dialogSpeaker = document.getElementById('dialog-speaker')!;
+const dialogText = document.getElementById('dialog-text')!;
+const btnDialogSkip = document.getElementById('btn-dialog-skip')!;
 
 const hudOverlay = document.getElementById('hud-overlay')!;
 const hudAvatarImg = document.getElementById('hud-avatar-img') as HTMLImageElement;
@@ -48,6 +45,7 @@ const hudWaveBanner = document.getElementById('hud-wave-banner')!;
 const bossBarWrap = document.getElementById('boss-bar-wrap')!;
 const bossName = document.getElementById('boss-name')!;
 const bossHpFill = document.getElementById('boss-hp-fill')!;
+const hudStyleRank = document.getElementById('hud-style-rank')!;
 const hudScore = document.getElementById('hud-score')!;
 const hudCombo = document.getElementById('hud-combo')!;
 const btnTogglePad = document.getElementById('btn-toggle-pad')!;
@@ -56,6 +54,7 @@ const btnHome = document.getElementById('btn-home')!;
 const toastBanner = document.getElementById('toast-banner')!;
 const touchControls = document.getElementById('touch-controls')!;
 const pcKeysBar = document.getElementById('pc-keys-bar')!;
+const btnHalfRage = document.getElementById('btn-half-rage')!;
 const btnRage = document.getElementById('btn-rage')!;
 const btnHeavyLabel = document.getElementById('btn-heavy-label')!;
 const btnLightLabel = document.getElementById('btn-light-label')!;
@@ -194,14 +193,22 @@ const callbacks: SceneCallbacks = {
       hudRageFill.classList.add('full');
       hudRageText.textContent = '暴走中!!';
       btnRage.classList.add('hidden');
+      btnHalfRage.classList.add('hidden');
     } else if (hud.rage >= 100) {
       hudRageFill.classList.add('full');
       hudRageText.textContent = '血压爆表 100%!';
       btnRage.classList.remove('hidden');
+      btnHalfRage.classList.add('hidden');
+    } else if (hud.rage >= 50) {
+      hudRageFill.classList.remove('full');
+      hudRageText.textContent = `血压 ${hud.rage}% (可按E小爆!)`;
+      btnRage.classList.add('hidden');
+      btnHalfRage.classList.remove('hidden');
     } else {
       hudRageFill.classList.remove('full');
       hudRageText.textContent = `血压 ${hud.rage}%`;
       btnRage.classList.add('hidden');
+      btnHalfRage.classList.add('hidden');
     }
 
     if (hud.coffeeTimer > 0) {
@@ -217,8 +224,12 @@ const callbacks: SceneCallbacks = {
     if (hud.combo >= 2) {
       hudCombo.textContent = `COMBO x${hud.combo}!`;
       hudCombo.classList.remove('hidden');
+      hudStyleRank.textContent = hud.styleRank;
+      hudStyleRank.classList.remove('hidden');
+      hudStyleRank.classList.toggle('sss', hud.styleRank.startsWith('SS'));
     } else {
       hudCombo.classList.add('hidden');
+      hudStyleRank.classList.add('hidden');
     }
 
     if (hud.bossName) {
@@ -235,6 +246,62 @@ const callbacks: SceneCallbacks = {
 
   onToast: (msg: string) => {
     showToast(msg);
+  },
+
+  onRequestDialog: (lines: DialogLine[], onDone: () => void) => {
+    inputMgr.resetJoystick();
+    let idx = 0;
+    const SPEAKER_AVATARS: Record<DialogLine['speaker'], string> = {
+      player: HEAD_MAP[selectedCharId] ?? './assets/rig/head_xiaowang.png',
+      leader: './assets/rig/head_manager.png',
+      hr: './assets/rig/head_boss.png',
+      ceo: './assets/rig/head_boss_pie.png'
+    };
+
+    const renderLine = () => {
+      const line = lines[idx];
+      dialogAvatar.src = SPEAKER_AVATARS[line.speaker];
+      dialogSpeaker.textContent = line.speaker === 'player' ? getCharacterById(selectedCharId).name : line.name;
+      dialogText.textContent = line.text;
+      sfx.playDialogBlip(line.speaker === 'player' ? 520 : 340);
+    };
+
+    const finishDialog = () => {
+      dialogOverlay.classList.add('hidden');
+      window.removeEventListener('keydown', onKey);
+      dialogOverlay.removeEventListener('click', onAdvance);
+      btnDialogSkip.removeEventListener('click', onSkip);
+      onDone();
+    };
+
+    const onAdvance = () => {
+      idx++;
+      if (idx >= lines.length) {
+        finishDialog();
+      } else {
+        renderLine();
+      }
+    };
+
+    const onSkip = (e: Event) => {
+      e.stopPropagation();
+      finishDialog();
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyJ' || e.code === 'KeyK' || e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        onAdvance();
+      } else if (e.code === 'Escape') {
+        finishDialog();
+      }
+    };
+
+    renderLine();
+    dialogOverlay.classList.remove('hidden');
+    dialogOverlay.addEventListener('click', onAdvance);
+    btnDialogSkip.addEventListener('click', onSkip);
+    window.addEventListener('keydown', onKey);
   },
 
   onRequestUpgrade: (choices: UpgradeDef[], onPick: (id: string) => void) => {
@@ -258,6 +325,7 @@ const callbacks: SceneCallbacks = {
   },
 
   onRunEnd: (summary: RunSummary) => {
+    sfx.stopBgm();
     inputMgr.resetJoystick();
     lastSummary = summary;
     saveBestRecord(summary.score, summary.waveReached);
@@ -351,22 +419,15 @@ function launchBattle(): void {
   hudCharName.textContent = p.name;
 
   menuOverlay.classList.add('hidden');
-  storyOverlay.classList.add('hidden');
+  dialogOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   upgradeOverlay.classList.add('hidden');
   hudOverlay.classList.remove('hidden');
 
+  sfx.startBgm(false);
   syncPadVisibility();
   game.scene.start('OfficeScene', { mode: selectedMode, characterId: selectedCharId });
   syncViewportLayout();
-}
-
-function showStorySlide(): void {
-  const s = STORY_SLIDES[storySlideIdx];
-  storyStepBadge.textContent = s.badge;
-  storySpeaker.textContent = s.speaker;
-  storyText.textContent = s.text;
-  btnStoryNext.textContent = storySlideIdx >= STORY_SLIDES.length - 1 ? '拍桌开干！' : '继续';
 }
 
 btnStartGame.addEventListener('click', () => {
@@ -380,25 +441,7 @@ btnStartGame.addEventListener('click', () => {
       })
       .catch(() => {});
   }
-
-  if (selectedMode === 'story') {
-    storySlideIdx = 0;
-    showStorySlide();
-    menuOverlay.classList.add('hidden');
-    storyOverlay.classList.remove('hidden');
-  } else {
-    launchBattle();
-  }
-});
-
-btnStorySkip.addEventListener('click', launchBattle);
-btnStoryNext.addEventListener('click', () => {
-  storySlideIdx++;
-  if (storySlideIdx >= STORY_SLIDES.length) {
-    launchBattle();
-  } else {
-    showStorySlide();
-  }
+  launchBattle();
 });
 
 btnTogglePad.addEventListener('click', () => {
@@ -410,12 +453,17 @@ btnSound.textContent = sfx.muted ? '🔇' : '🔊';
 btnSound.addEventListener('click', () => {
   const muted = sfx.toggleMute();
   btnSound.textContent = muted ? '🔇' : '🔊';
+  if (!muted && !hudOverlay.classList.contains('hidden')) {
+    sfx.startBgm(false);
+  }
 });
 
 btnHome.addEventListener('click', () => {
+  sfx.stopBgm();
   inputMgr.resetJoystick();
   game.scene.stop('OfficeScene');
   hudOverlay.classList.add('hidden');
+  dialogOverlay.classList.add('hidden');
   upgradeOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   menuOverlay.classList.remove('hidden');
@@ -423,10 +471,12 @@ btnHome.addEventListener('click', () => {
 
 btnPlayAgain.addEventListener('click', launchBattle);
 btnBackMenu.addEventListener('click', () => {
+  sfx.stopBgm();
   inputMgr.resetJoystick();
   game.scene.stop('OfficeScene');
   resultOverlay.classList.add('hidden');
   hudOverlay.classList.add('hidden');
+  dialogOverlay.classList.add('hidden');
   menuOverlay.classList.remove('hidden');
 });
 

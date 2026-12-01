@@ -1,5 +1,8 @@
 class ArcadeSfx {
   private ctx: AudioContext | null = null;
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
+  private bgmIntense = false;
   public muted = false;
 
   constructor() {
@@ -24,12 +27,86 @@ class ArcadeSfx {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.muted) {
+      this.stopBgm();
+    }
     try {
       localStorage.setItem('aw_muted', this.muted ? '1' : '0');
     } catch {
       // ignore storage errors
     }
     return this.muted;
+  }
+
+  public startBgm(intense = false): void {
+    this.bgmIntense = intense;
+    if (this.bgmTimer !== null) return;
+    this.unlock();
+    const tick = (): void => {
+      if (!this.muted && this.ctx) {
+        const now = this.ctx.currentTime;
+        const step = this.bgmStep % 16;
+        // Arcade Funk/Rock Kick on 0, 4, 8, 10, 12
+        if (step === 0 || step === 4 || step === 8 || step === 10 || step === 12) {
+          const kick = this.ctx.createOscillator();
+          const kg = this.ctx.createGain();
+          kick.type = 'sine';
+          kick.frequency.setValueAtTime(118, now);
+          kick.frequency.exponentialRampToValueAtTime(40, now + 0.09);
+          kg.gain.setValueAtTime(0.09, now);
+          kg.gain.exponentialRampToValueAtTime(0.002, now + 0.1);
+          kick.connect(kg).connect(this.ctx.destination);
+          kick.start(now);
+          kick.stop(now + 0.11);
+        }
+        // Snare crack on 4 and 12
+        if (step === 4 || step === 12) {
+          const osc = this.ctx.createOscillator();
+          const sg = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(110, now + 0.06);
+          sg.gain.setValueAtTime(0.055, now);
+          sg.gain.exponentialRampToValueAtTime(0.002, now + 0.07);
+          osc.connect(sg).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        }
+        // Funk synth bassline riff
+        const bassPattern = this.bgmIntense
+          ? [110, 110, 146.8, 130.8, 110, 0, 164.8, 146.8, 98, 98, 130.8, 110, 146.8, 164.8, 196, 164.8]
+          : [98, 0, 110, 130.8, 98, 0, 146.8, 130.8, 87.3, 0, 98, 110, 130.8, 0, 146.8, 110];
+        const note = bassPattern[step];
+        if (note > 0) {
+          const bass = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          const bg = this.ctx.createGain();
+          bass.type = 'sawtooth';
+          bass.frequency.setValueAtTime(note, now);
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(this.bgmIntense ? 720 : 520, now);
+          bg.gain.setValueAtTime(0.045, now);
+          bg.gain.exponentialRampToValueAtTime(0.002, now + 0.14);
+          bass.connect(filter).connect(bg).connect(this.ctx.destination);
+          bass.start(now);
+          bass.stop(now + 0.15);
+        }
+        this.bgmStep++;
+      }
+      this.bgmTimer = window.setTimeout(tick, this.bgmIntense ? 112 : 132);
+    };
+    tick();
+  }
+
+  public setBgmIntensity(intense: boolean): void {
+    this.bgmIntense = intense;
+  }
+
+  public stopBgm(): void {
+    if (this.bgmTimer !== null) {
+      window.clearTimeout(this.bgmTimer);
+      this.bgmTimer = null;
+    }
   }
 
   private ready(): AudioContext | null {
@@ -192,6 +269,58 @@ class ArcadeSfx {
       osc.start(t);
       osc.stop(t + 0.2);
     }
+  }
+
+  public playCrateBreak(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.18;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.005, now + dur);
+    src.connect(g).connect(ctx.destination);
+    src.start(now);
+  }
+
+  public playFoamSpray(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.26;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - (i / d.length) * 0.7);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1400, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.01, now + dur);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(now);
+  }
+
+  public playDialogBlip(pitch = 420): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(pitch, now);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.002, now + 0.055);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
   }
 }
 

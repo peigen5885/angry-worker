@@ -56,5 +56,26 @@ export const UPGRADES: UpgradeDef[] = [
     title: '键盘侠连打',
     desc: '基础攻击力 +22%，暴击时额外蹦出一串机械键帽炸伤近身敌人。',
     maxStacks: 3
+  },
+  {
+    id: 'shadow_clone',
+    icon: '👥',
+    title: '分身摸鱼术',
+    desc: '连击第4拳与 J-J-K 派生终结技召唤社畜分身协同暴击（范围伤害 +65%）！',
+    maxStacks: 2
+  },
+  {
+    id: 'ctrl_a_vacuum',
+    icon: '🧲',
+    title: '吸星大法 Ctrl+A',
+    desc: '每次重击自动把周围 240px 内的同事吸附到身前聚成一团暴打！',
+    maxStacks: 2
+  },
+  {
+    id: 'bento_loot',
+    icon: '🍗',
+    title: '猪脚饭外卖补贴',
+    desc: '击倒同事大概率爆出热腾腾大鸡腿便当（拾取回血 +40 并狂涨 20% 血压）！',
+    maxStacks: 2
   }
 ];

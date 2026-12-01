@@ -1,18 +1,28 @@
 import { WaveDef } from '../types';
 
 export const STORY_WAVES: WaveDef[] = [
+  // STAGE 1: 09:00 落日早高峰办公区
   {
     id: 1,
-    label: '第 1 幕 · 09:05 打卡机前大拥堵',
-    triggerX: 240,
+    biome: 'office',
+    label: '第1关 09:00 · 打卡机生死线',
+    triggerX: 220,
     arenaWidth: 1280,
-    introBanter: '「滴！迟到1秒扣500全勤！早八基础，全勤没了就不基础！」',
-    storyBeat: {
-      timeLabel: '第一幕 · 09:05 · 门口打卡机',
-      title: '全勤奖保卫战：迟到一秒算旷工？',
-      line: '电梯限流+门口挤满打卡同事，眼睁睁看着 09:00:01 跳表！今天先把堵门的全部掀翻！'
-    },
+    introBanter: '「滴！09:00:01 全勤扣光！看拳吧！！」',
+    cutscene: [
+      {
+        speaker: 'leader',
+        name: '弹性甩锅主管',
+        text: '「滴——09:00:01！迟到一秒也是旷工，本月 500 块全勤奖没了！顺便把昨晚第 18 版方案改回第 1 版！」'
+      },
+      {
+        speaker: 'player',
+        name: '暴走打工人',
+        text: '「改十八遍还扣我全勤？这牛马一班谁爱上谁上，今天先把门口这帮堵路的全部扁飞！！」'
+      }
+    ],
     dropCoffee: true,
+    crates: 2,
     spawns: [
       { kind: 'intern', count: 3, side: 'right' },
       { kind: 'coffee_rush', count: 1, side: 'right' }
@@ -20,36 +30,44 @@ export const STORY_WAVES: WaveDef[] = [
   },
   {
     id: 2,
-    label: '第 2 幕 · 11:30 工位信息黑洞',
-    triggerX: 880,
+    biome: 'office',
+    label: '第1关 · 工位抢夺大混战',
+    triggerX: 980,
     arenaWidth: 1280,
-    introBanter: '「好折凳！藏在工位底下随手抄起！最后一杯冰美式归我了！」',
-    storyBeat: {
-      timeLabel: '第二幕 · 11:30 · 工位咖啡区',
-      title: '七大武器之首：工位好折凳！',
-      line: '微信群 99+ 条「在吗」「把第18版改回第1版」，连冰美式都被插队抢光！靠近绿色折凳按 K 抄起来砸！'
-    },
-    dropWaterJug: true,
+    introBanter: '「好折凳 + 急件文件箱就在路边！按 K 抄起来砸！」',
     dropChair: true,
+    dropWaterJug: true,
+    crates: 2,
     spawns: [
       { kind: 'intern', count: 2, side: 'both' },
       { kind: 'coffee_rush', count: 2, side: 'right' },
       { kind: 'ppt_slinger', count: 1, side: 'right' }
     ]
   },
+
+  // STAGE 2: 14:30 冷光玻璃大会议室 & 茶水间
   {
     id: 3,
-    label: '第 3 幕 · 15:00 会议室颗粒度对齐',
-    triggerX: 1520,
+    biome: 'conference',
+    label: '第2关 14:30 · 降本增效会议室',
+    triggerX: 220,
     arenaWidth: 1280,
-    introBanter: '「今天这个会只占大家 5 分钟（已经连开了两小时）」',
-    storyBeat: {
-      timeLabel: '第三幕 · 15:00 · 玻璃大会议室',
-      title: '降本增效：一头驴拉三头驴的磨',
-      line: '甩锅主管端着 PPT 喊着“上下同欲”“底层逻辑”扑过来了——用功夫让他亲自闭环！'
-    },
-    dropCoffee: true,
+    introBanter: '「只占 5 分钟的会议已开两小时！抄起红灭火器冰喷全场！」',
+    cutscene: [
+      {
+        speaker: 'leader',
+        name: '甩锅主管（端咖啡踱步）',
+        text: '「下午这个会只占大家 5 分钟！响应公司降本增效，以后一个人干三个人的活，多从自己身上找原因！」'
+      },
+      {
+        speaker: 'player',
+        name: '暴走打工人',
+        text: '「五分钟讲了两小时还画大饼？看我抄起茶水间灭火器和折凳，今天亲自帮你颗粒度闭环！！」'
+      }
+    ],
+    dropExtinguisher: true,
     dropChair: true,
+    crates: 2,
     spawns: [
       { kind: 'intern', count: 2, side: 'left' },
       { kind: 'ppt_slinger', count: 2, side: 'right' },
@@ -58,61 +76,110 @@ export const STORY_WAVES: WaveDef[] = [
   },
   {
     id: 4,
-    label: '第 4 幕 · 18:01 借贷式调休走廊',
-    triggerX: 2160,
+    biome: 'conference',
+    label: '第2关 · 茶水间安全出口突围',
+    triggerX: 980,
     arenaWidth: 1280,
-    introBanter: '「放一天调休前后各连上六天！谁把茶水间折凳和水桶都拎出来了？！」',
-    storyBeat: {
-      timeLabel: '第四幕 · 18:01 · 走廊突围',
-      title: '借贷式休假？今天准点打卡下班！',
-      line: '18:00 刚过就被喊住“自愿共建一小时”！抄起折凳和水桶杀穿走廊，直奔电梯口！'
-    },
-    dropWaterJug: true,
+    introBanter: '「打碎箱子爆猪脚饭！连招 J→J→K 派生奥义砸穿他们！」',
     dropCoffee: true,
-    dropChair: true,
+    dropWaterJug: true,
+    crates: 3,
     spawns: [
       { kind: 'coffee_rush', count: 3, side: 'both' },
       { kind: 'ppt_slinger', count: 2, side: 'right' },
       { kind: 'blame_elite', count: 1, side: 'left' }
     ]
   },
+
+  // STAGE 3: 21:00 深夜赛博霓虹写字楼
   {
     id: 5,
-    label: '第 5 幕 · 20:30 考勤冷面专员截杀',
-    triggerX: 2800,
+    biome: 'night',
+    label: '第3关 21:00 · 深夜借贷式调休廊',
+    triggerX: 220,
     arenaWidth: 1280,
-    introBanter: '「想拿 N+1 还是想保全勤奖？先把上个月调休补班单签了！」',
-    storyBeat: {
-      timeLabel: '第五幕 · 20:30 · 考勤审核闸机口',
-      title: 'Boss 战：冷面考勤专员现身！',
-      line: '拿着扣款单与请假条审核权的小 Boss 堵死了闸机口，躲开她的红区冲锋直接重击反杀！'
-    },
-    isBossWave: true,
+    introBanter: '「九点半还不让走？！踢爆贩卖机冲向电梯！」',
+    cutscene: [
+      {
+        speaker: 'hr',
+        name: '冷面考勤专员',
+        text: '「都 21:00 了谁准你收拾包的？本月借贷式调休放一天连上六天！先去把自愿加班协议签了！」'
+      },
+      {
+        speaker: 'player',
+        name: '暴走打工人',
+        text: '「坐牢还有减刑呢，上班凭啥只有加班？！闪开，老子要坐电梯回家！！」'
+      }
+    ],
+    dropExtinguisher: true,
     dropCoffee: true,
+    crates: 2,
+    spawns: [
+      { kind: 'intern', count: 2, side: 'both' },
+      { kind: 'coffee_rush', count: 2, side: 'right' },
+      { kind: 'ppt_slinger', count: 2, side: 'left' }
+    ]
+  },
+  {
+    id: 6,
+    biome: 'night',
+    label: '第3关 Boss · 冷面考勤专员',
+    triggerX: 980,
+    arenaWidth: 1280,
+    introBanter: '「考勤专员堵死电梯口！躲开红区冲锋反杀她！」',
+    isBossWave: true,
     dropChair: true,
+    dropCoffee: true,
+    crates: 2,
     spawns: [
       { kind: 'boss_hr', count: 1, side: 'right' },
       { kind: 'intern', count: 2, side: 'both' }
     ]
   },
+
+  // STAGE 4: 23:59 董事长顶楼奢华天台停机坪
   {
-    id: 6,
-    label: '终极决战 · 23:59 画饼董事长天台战',
-    triggerX: 3440,
+    id: 7,
+    biome: 'rooftop',
+    label: '终极决战 23:59 · 天台停机坪',
+    triggerX: 220,
     arenaWidth: 1280,
-    introBanter: '「最终战！把董事长的十年上市大饼拍回他脸上，抢回 N+1 荣归故里！」',
-    storyBeat: {
-      timeLabel: '终极一战 · 23:59 · 董事长办公室',
-      title: '终极魔王：画饼董事长亲临！',
-      line: '“大家要看长远不要计较窝囊费！”——别消化他的饼了，用全屏如来神掌给他来一场 N+1 毕业典礼！'
-    },
+    introBanter: '「终极魔王亲临！先把护卫清光，准备硬刚画饼董事长！」',
+    cutscene: [
+      {
+        speaker: 'ceo',
+        name: '画饼董事长',
+        text: '「年轻人不要老盯着那三瓜两枣窝囊费！看我十年上市期权大饼——再苦干十年大家一起买别墅！」'
+      },
+      {
+        speaker: 'player',
+        name: '暴走打工人',
+        text: '「胃不好，吃不下你的饼！把 500 块全勤奖和 N+1 交出来，今晚我开你的直升机下班！！」'
+      }
+    ],
+    dropExtinguisher: true,
+    dropChair: true,
+    crates: 2,
+    spawns: [
+      { kind: 'blame_elite', count: 1, side: 'right' },
+      { kind: 'coffee_rush', count: 2, side: 'both' },
+      { kind: 'ppt_slinger', count: 2, side: 'right' }
+    ]
+  },
+  {
+    id: 8,
+    biome: 'rooftop',
+    label: '终极 Boss · 画饼董事长',
+    triggerX: 980,
+    arenaWidth: 1280,
+    introBanter: '「最终战！把年终大饼拍回董事长脸上，拿 N+1 起飞！」',
     isBossWave: true,
     dropCoffee: true,
     dropWaterJug: true,
     dropChair: true,
+    crates: 2,
     spawns: [
       { kind: 'boss_pie', count: 1, side: 'right' },
-      { kind: 'blame_elite', count: 1, side: 'left' },
       { kind: 'coffee_rush', count: 2, side: 'both' }
     ]
   }
@@ -120,6 +187,8 @@ export const STORY_WAVES: WaveDef[] = [
 
 export function buildEndlessWave(waveNum: number): WaveDef {
   const isBoss = waveNum % 3 === 0;
+  const biomes: WaveDef['biome'][] = ['office', 'conference', 'night', 'rooftop'];
+  const biome = biomes[Math.floor((waveNum - 1) / 2) % biomes.length];
   const baseCount = Math.min(8, 3 + Math.floor(waveNum * 0.8));
   const spawns: WaveDef['spawns'] = [
     { kind: 'intern', count: Math.max(2, Math.floor(baseCount * 0.5)), side: 'both' },
@@ -142,13 +211,17 @@ export function buildEndlessWave(waveNum: number): WaveDef {
 
   return {
     id: waveNum,
+    biome,
     label: isBoss ? `无尽第 ${waveNum} 波 · 魔王加班突袭` : `无尽第 ${waveNum} 波 · 18:00 突围战`,
-    triggerX: 400,
+    triggerX: 300,
     arenaWidth: 1280,
     introBanter: isBoss ? '「想准点下班？先过我这一关！」' : '「拦路同事正在赶来，清光他们冲向电梯！」',
     isBossWave: isBoss,
     dropCoffee: waveNum % 2 === 1,
     dropWaterJug: true,
+    dropChair: true,
+    dropExtinguisher: waveNum % 2 === 0,
+    crates: 2,
     spawns
   };
 }

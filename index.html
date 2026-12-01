@@ -53,15 +53,17 @@
             </div>
           </div>
 
-          <!-- 3秒开场漫画剧情气泡层 -->
-          <div id="story-overlay" class="overlay hidden">
-            <div class="story-card">
-              <div id="story-step-badge" class="story-badge">08:59:59 · 公司门口</div>
-              <div id="story-speaker" class="story-speaker">系统通知</div>
-              <p id="story-text" class="story-text"></p>
-              <div class="story-actions">
-                <button id="btn-story-skip" class="btn-secondary">跳过剧情</button>
-                <button id="btn-story-next" class="btn-primary">继续</button>
+          <!-- 《狂扁小子》风场景内人物对话条（直接叠加在真实舞台底部） -->
+          <div id="dialog-overlay" class="dialog-overlay hidden">
+            <div class="dialog-card">
+              <img id="dialog-avatar" class="dialog-avatar" src="./assets/rig/head_manager.png" alt="" />
+              <div class="dialog-body">
+                <div class="dialog-head">
+                  <span id="dialog-speaker" class="dialog-speaker">弹性甩锅主管</span>
+                  <button id="btn-dialog-skip" class="dialog-skip">跳过</button>
+                </div>
+                <p id="dialog-text" class="dialog-text"></p>
+                <div id="btn-dialog-next" class="dialog-hint">点击对话栏 或 按 J / Space 继续 ➔</div>
               </div>
             </div>
           </div>
@@ -99,7 +101,10 @@
 
               <div class="hud-right">
                 <div class="score-box">
-                  <div id="hud-score" class="score-val">0</div>
+                  <div class="score-top-row">
+                    <span id="hud-style-rank" class="style-rank hidden">B</span>
+                    <span id="hud-score" class="score-val">0</span>
+                  </div>
                   <div id="hud-combo" class="combo-val hidden">COMBO x1</div>
                 </div>
                 <div class="hud-tools">
@@ -114,7 +119,7 @@
 
             <!-- 电脑端极简键位提示 -->
             <div id="pc-keys-bar" class="pc-keys-bar hidden">
-              WASD/方向键 移动 · J 轻击/折凳 · K 绝技/抓投/抄武器 · L 闪避 · Space 如来神掌大招
+              WASD移动 · J连拳 / JJK派生技 · 跑动+J飞膝 · K绝技/拾折凳灭火器 · L闪避 · E半管震飞 · Space大招
             </div>
 
             <!-- 手机触控按钮层 -->
@@ -126,9 +131,14 @@
               </div>
 
               <div class="action-zone">
-                <button id="btn-rage" class="action-btn btn-rage hidden">
-                  <span class="btn-main">破防大招</span>
-                </button>
+                <div class="rage-row">
+                  <button id="btn-half-rage" class="action-btn btn-half-rage hidden">
+                    <span class="btn-main">拍桌震飞</span>
+                  </button>
+                  <button id="btn-rage" class="action-btn btn-rage hidden">
+                    <span class="btn-main">如来大招</span>
+                  </button>
+                </div>
                 <div class="action-cluster">
                   <button id="btn-dodge" class="action-btn btn-dodge">
                     <span class="btn-main">闪避</span>

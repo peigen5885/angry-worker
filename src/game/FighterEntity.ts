@@ -40,6 +40,7 @@ export interface FighterVisual {
   armFront: Phaser.GameObjects.Image;
   weapon?: Phaser.GameObjects.Image;
   chairSprite: Phaser.GameObjects.Image;
+  extinguisherSprite: Phaser.GameObjects.Image;
   dizzyBadge: Phaser.GameObjects.Text;
   lungeSprite?: Phaser.GameObjects.Image;
   smearFist: Phaser.GameObjects.Image;
@@ -80,11 +81,26 @@ export interface Fighter {
   queuedAction: 'light' | 'heavy' | null;
   attackHitIds: Set<string>;
   activeStrikeHeavy: boolean;
-  activeStrikeKind: 'light' | 'heavy' | 'stomp' | 'dash' | 'ctrlz' | 'chair' | 'whirlwind' | 'beauty';
+  activeStrikeKind:
+    | 'light'
+    | 'heavy'
+    | 'stomp'
+    | 'dash'
+    | 'ctrlz'
+    | 'chair'
+    | 'extinguisher'
+    | 'whirlwind'
+    | 'beauty'
+    | 'fly_knee'
+    | 'jjk_finisher'
+    | 'half_rage';
 
   grabbedTarget: Fighter | null;
-  carriedPropKind: 'coffee' | 'waterjug' | 'chair' | null;
+  grabHitCount: number;
+  carriedPropKind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | null;
   chairUses: number;
+  extinguisherUses: number;
+  slowTimer: number;
 
   aiCooldown: number;
   aiActionTimer: number;
@@ -168,6 +184,12 @@ export function createFighterVisual(
     .setScale(0.92)
     .setVisible(false);
 
+  const extinguisherSprite = scene.add
+    .image(44, -122, 'prop_extinguisher')
+    .setOrigin(0.35, 0.72)
+    .setScale(0.36)
+    .setVisible(false);
+
   let lungeSprite: Phaser.GameObjects.Image | undefined;
   if (opts.rig.lungePoseTex) {
     lungeSprite = scene.add
@@ -178,7 +200,7 @@ export function createFighterVisual(
 
   const smearFist = scene.add.image(122, -126, 'fx_giant_fist').setScale(0.95).setVisible(false);
 
-  rigContainer.add([armBack, legBack, legFront, torso, head, armFront, chairSprite, dizzyBadge]);
+  rigContainer.add([armBack, legBack, legFront, torso, head, armFront, chairSprite, extinguisherSprite, dizzyBadge]);
   if (weapon) rigContainer.add(weapon);
 
   body.add([aura, rigContainer]);
@@ -226,6 +248,7 @@ export function createFighterVisual(
     armFront,
     weapon,
     chairSprite,
+    extinguisherSprite,
     dizzyBadge,
     lungeSprite,
     smearFist,
@@ -274,7 +297,14 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
   }
 
   // Decide whether to show full heavy-lunge illustration or articulated rig
-  const useLungePose = Boolean(v.lungeSprite && f.state === 'attack' && f.activeStrikeHeavy);
+  const useLungePose = Boolean(
+    v.lungeSprite &&
+      f.state === 'attack' &&
+      f.activeStrikeHeavy &&
+      f.activeStrikeKind !== 'extinguisher' &&
+      f.activeStrikeKind !== 'chair' &&
+      f.activeStrikeKind !== 'whirlwind'
+  );
   v.rigContainer.setVisible(!useLungePose);
   if (v.lungeSprite) {
     v.lungeSprite.setVisible(useLungePose);
@@ -287,6 +317,8 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
   for (const part of parts) {
     if (f.hitFlashTimer > 0) {
       part.setTintFill(0xffffff);
+    } else if (f.slowTimer > 0) {
+      part.setTint(0x90e8ff);
     } else if (f.baseTint) {
       part.setTint(f.baseTint);
     } else {
@@ -358,6 +390,22 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       v.legBack.setAngle(-48);
       v.armFront.setAngle(-45);
       v.armBack.setAngle(45);
+    } else if (f.activeStrikeKind === 'fly_knee') {
+      bodyAngle = 20;
+      v.torso.setAngle(22);
+      v.head.setAngle(-12);
+      v.legFront.setPosition(22, -112).setAngle(-76);
+      v.legBack.setAngle(46);
+      v.armFront.setAngle(-48);
+      v.armBack.setAngle(45);
+    } else if (f.activeStrikeKind === 'jjk_finisher' || f.activeStrikeKind === 'half_rage') {
+      bodyAngle = f.activeStrikeKind === 'half_rage' ? -10 : 12;
+      v.torso.setAngle(18);
+      v.head.setAngle(-12);
+      v.legFront.setAngle(-26);
+      v.legBack.setAngle(32);
+      v.armFront.setPosition(44 * bw, -162).setAngle(-88).setScale(1.45);
+      v.armBack.setPosition(36 * bw, -158).setAngle(-72).setScale(1.3);
     } else if (!useLungePose) {
       // Snappy jab/hook/chair swing twist on articulated rig
       const alt = f.comboStep % 2 === 0;
@@ -421,6 +469,17 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       v.chairSprite.setPosition(84, -124).setRotation(0.85).setScale(1.16);
     } else {
       v.chairSprite.setPosition(38, -148).setRotation(-0.42).setScale(0.92);
+    }
+  }
+
+  v.extinguisherSprite.setVisible(
+    f.carriedPropKind === 'extinguisher' && f.state !== 'downed' && f.state !== 'dead'
+  );
+  if (v.extinguisherSprite.visible) {
+    if (f.state === 'attack' && f.activeStrikeKind === 'extinguisher') {
+      v.extinguisherSprite.setPosition(62, -130).setRotation(0.42).setScale(0.4);
+    } else {
+      v.extinguisherSprite.setPosition(34, -124).setRotation(-0.14).setScale(0.35);
     }
   }
 

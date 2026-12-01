@@ -33,6 +33,13 @@ export interface UpgradeDef {
 }
 
 export type EnemyKind = 'intern' | 'coffee_rush' | 'ppt_slinger' | 'blame_elite' | 'boss_hr' | 'boss_pie';
+export type StageBiome = 'office' | 'conference' | 'night' | 'rooftop';
+
+export interface DialogLine {
+  speaker: 'player' | 'leader' | 'hr' | 'ceo';
+  name: string;
+  text: string;
+}
 
 export interface WaveSpawnEntry {
   kind: EnemyKind;
@@ -42,19 +49,18 @@ export interface WaveSpawnEntry {
 
 export interface WaveDef {
   id: number;
+  biome: StageBiome;
   label: string;
   triggerX: number;
   arenaWidth: number;
   introBanter?: string;
-  storyBeat?: {
-    timeLabel: string;
-    title: string;
-    line: string;
-  };
+  cutscene?: DialogLine[];
   spawns: WaveSpawnEntry[];
   dropCoffee?: boolean;
   dropWaterJug?: boolean;
   dropChair?: boolean;
+  dropExtinguisher?: boolean;
+  crates?: number;
   isBossWave?: boolean;
 }
 

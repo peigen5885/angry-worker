@@ -5,6 +5,7 @@ export interface InputSnapshot {
   lightJustPressed: boolean;
   heavyJustPressed: boolean;
   dodgeJustPressed: boolean;
+  halfRageJustPressed: boolean;
   rageJustPressed: boolean;
 }
 
@@ -20,6 +21,7 @@ export class InputManager {
   private lightQueue = false;
   private heavyQueue = false;
   private dodgeQueue = false;
+  private halfRageQueue = false;
   private rageQueue = false;
 
   private joystickZone: HTMLElement;
@@ -28,6 +30,7 @@ export class InputManager {
   private btnLight: HTMLElement;
   private btnHeavy: HTMLElement;
   private btnDodge: HTMLElement;
+  private btnHalfRage: HTMLElement;
   private btnRage: HTMLElement;
 
   constructor() {
@@ -37,6 +40,7 @@ export class InputManager {
     this.btnLight = document.getElementById('btn-light')!;
     this.btnHeavy = document.getElementById('btn-heavy')!;
     this.btnDodge = document.getElementById('btn-dodge')!;
+    this.btnHalfRage = document.getElementById('btn-half-rage')!;
     this.btnRage = document.getElementById('btn-rage')!;
 
     this.bindKeyboard();
@@ -61,6 +65,7 @@ export class InputManager {
         if (code === 'KeyJ') this.lightQueue = true;
         if (code === 'KeyK') this.heavyQueue = true;
         if (code === 'KeyL') this.dodgeQueue = true;
+        if (code === 'KeyE') this.halfRageQueue = true;
         if (code === 'Space' || code === 'KeyU') this.rageQueue = true;
       }
       this.keys.add(code);
@@ -158,6 +163,9 @@ export class InputManager {
     bindBtn(this.btnDodge, () => {
       this.dodgeQueue = true;
     });
+    bindBtn(this.btnHalfRage, () => {
+      this.halfRageQueue = true;
+    });
     bindBtn(this.btnRage, () => {
       this.rageQueue = true;
     });
@@ -190,12 +198,14 @@ export class InputManager {
       lightJustPressed: this.lightQueue,
       heavyJustPressed: this.heavyQueue,
       dodgeJustPressed: this.dodgeQueue,
+      halfRageJustPressed: this.halfRageQueue,
       rageJustPressed: this.rageQueue
     };
 
     this.lightQueue = false;
     this.heavyQueue = false;
     this.dodgeQueue = false;
+    this.halfRageQueue = false;
     this.rageQueue = false;
 
     return snap;

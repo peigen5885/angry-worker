@@ -41,6 +41,9 @@ export function preloadGameAssets(scene: Phaser.Scene): void {
   if (scene.textures.exists('bg_office_wide')) return;
 
   scene.load.image('bg_office_wide', './assets/bg/office_panorama.jpg');
+  scene.load.image('bg_stage2', './assets/bg/stage2_conference.jpg');
+  scene.load.image('bg_stage3', './assets/bg/stage3_night_neon.jpg');
+  scene.load.image('bg_stage4', './assets/bg/stage4_rooftop.jpg');
 
   // Articulated Rig Parts (Torso, Legs, Arms)
   const roles = [
@@ -102,6 +105,9 @@ export function preloadGameAssets(scene: Phaser.Scene): void {
   scene.load.image('prop_coffee', './assets/props/coffee.png');
   scene.load.image('prop_waterjug', './assets/props/waterjug.png');
   scene.load.image('prop_chair', './assets/props/chair.png');
+  scene.load.image('prop_extinguisher', './assets/props/extinguisher.png');
+  scene.load.image('prop_crate', './assets/props/crate_papers.png');
+  scene.load.image('prop_bento', './assets/props/bento.png');
   scene.load.image('prop_delivery_box', './assets/props/delivery_box.png');
   scene.load.image('prop_megaphone', './assets/props/megaphone.png');
   scene.load.image('prop_stylus', './assets/props/stylus.png');
@@ -149,6 +155,19 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.strokeStyle = '#111';
     ctx.lineWidth = 2.5;
     drawRoundedRect(ctx, 2, 2, 16, 16, 3);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // Extinguisher icy foam puff particle
+  createCanvasTex(scene, 'fx_foam', 54, 40, (ctx) => {
+    ctx.fillStyle = 'rgba(232, 248, 255, 0.92)';
+    ctx.strokeStyle = '#6ec8ff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(16, 22, 12, 0, Math.PI * 2);
+    ctx.arc(30, 16, 14, 0, Math.PI * 2);
+    ctx.arc(40, 24, 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   });
