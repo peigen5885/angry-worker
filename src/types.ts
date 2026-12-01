@@ -1,4 +1,4 @@
-export type GameMode = 'story' | 'endless';
+export type GameMode = 'story' | 'hell996' | 'endless';
 
 export type PlayableCharacterId = 'xiaowang' | 'laozhang' | 'xiaoge' | 'amei';
 
@@ -55,6 +55,14 @@ export interface WaveSpawnEntry {
   side: 'left' | 'right' | 'both';
 }
 
+export interface LiveSkitConfig {
+  kind: 'bully_intern' | 'boast_boss';
+  bullyName: string;
+  bullyLine: string;
+  victimLine?: string;
+  rewardText?: string;
+}
+
 export interface WaveDef {
   id: number;
   biome: StageBiome;
@@ -63,6 +71,8 @@ export interface WaveDef {
   arenaWidth: number;
   introBanter?: string;
   cutscene?: DialogLine[];
+  careerCutscene?: Partial<Record<PlayableCharacterId, DialogLine[]>>;
+  skit?: LiveSkitConfig;
   victoryCutscene?: DialogLine[];
   routeChoices?: RouteChoice[];
   spawns: WaveSpawnEntry[];
@@ -70,8 +80,12 @@ export interface WaveDef {
   dropWaterJug?: boolean;
   dropChair?: boolean;
   dropExtinguisher?: boolean;
+  dropGolf?: boolean;
+  dropStapler?: boolean;
   crates?: number;
   printers?: number;
+  pcs?: number;
+  shredders?: number;
   isBossWave?: boolean;
 }
 

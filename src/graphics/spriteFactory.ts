@@ -40,66 +40,13 @@ function drawRoundedRect(
 export function preloadGameAssets(scene: Phaser.Scene): void {
   if (scene.textures.exists('bg_office_wide')) return;
 
+  // Stage 1 backdrop + 1 packed atlas replacing 63 individual PNGs (dramatically faster!)
   scene.load.image('bg_office_wide', './assets/bg/office_panorama.jpg');
-  scene.load.image('bg_stage2', './assets/bg/stage2_conference.jpg');
-  scene.load.image('bg_stage3', './assets/bg/stage3_night_neon.jpg');
-  scene.load.image('bg_stage4', './assets/bg/stage4_rooftop.jpg');
+  scene.load.atlas('rig_atlas', './assets/rig_atlas.png', './assets/rig_atlas.json');
 
-  // Articulated Rig Parts (Torso, Legs, Arms)
-  const roles = [
-    { key: 'white', torso: 'torso_white', arm: 'arm_white', legSuffix: 'dark' },
-    { key: 'laozhang', torso: 'torso_laozhang', arm: 'arm_laozhang', legSuffix: 'laozhang' },
-    { key: 'xiaoge', torso: 'torso_xiaoge', arm: 'arm_xiaoge', legSuffix: 'xiaoge' },
-    { key: 'amei', torso: 'torso_amei', arm: 'arm_amei', legSuffix: 'amei' },
-    { key: 'intern', torso: 'torso_intern', arm: 'arm_intern', legSuffix: 'intern' },
-    { key: 'coffee', torso: 'torso_coffee', arm: 'arm_coffee', legSuffix: 'coffee' },
-    { key: 'ppt', torso: 'torso_ppt', arm: 'arm_ppt', legSuffix: 'ppt' },
-    { key: 'elite', torso: 'torso_elite', arm: 'arm_elite', legSuffix: 'elite' },
-    { key: 'boss', torso: 'torso_boss', arm: 'arm_boss', legSuffix: 'boss' }
-  ];
-
-  for (const r of roles) {
-    scene.load.image(`rig_torso_${r.key}`, `./assets/rig/${r.torso}.png`);
-    scene.load.image(`rig_arm_${r.key}`, `./assets/rig/${r.arm}.png`);
-    scene.load.image(`rig_arm_back_${r.key}`, `./assets/rig/arm_back_${r.key}.png`);
-    scene.load.image(`rig_leg_back_${r.key}`, `./assets/rig/leg_back_${r.legSuffix}.png`);
-    scene.load.image(`rig_leg_front_${r.key}`, `./assets/rig/leg_front_${r.legSuffix}.png`);
-  }
-
-  // Distinct Character & NPC Heads
-  const heads = [
-    'head_xiaowang',
-    'head_xiaowang_rage',
-    'head_laozhang',
-    'head_laozhang_dizzy',
-    'head_xiaoge',
-    'head_xiaoge_dizzy',
-    'head_amei',
-    'head_amei_rage',
-    'head_dizzy',
-    'head_intern',
-    'head_intern_dizzy',
-    'head_coffee',
-    'head_coffee_dizzy',
-    'head_ppt',
-    'head_manager',
-    'head_boss',
-    'head_boss_dizzy',
-    'head_boss_pie'
-  ];
-  for (const h of heads) {
-    scene.load.image(`rig_${h}`, `./assets/rig/${h}.png`);
-  }
-
-  // Full dynamic heavy lunge poses for heroes/boss
+  // Active Hero heavy poses + VFX + Stage 1 props
   scene.load.image('pose_xiaowang_punch', './assets/heroes/xiaowang_punch.png');
   scene.load.image('pose_laozhang_punch', './assets/heroes/laozhang_punch.png');
-  scene.load.image('pose_xiaoge_idle', './assets/heroes/xiaoge_idle.png');
-  scene.load.image('pose_amei_idle', './assets/heroes/amei_idle.png');
-  scene.load.image('pose_boss_punch', './assets/enemies/boss_punch.png');
-  scene.load.image('pose_boss_pie', './assets/enemies/boss_pie_idle.png');
-
-  // Props & Kung-Fu FX
   scene.load.image('fx_giant_fist', './assets/fx/giant_fist.png');
   scene.load.image('fx_buddha_palm', './assets/fx/buddha_palm_true.png');
   scene.load.image('fx_palm_crater', './assets/fx/palm_crater.png');
@@ -109,10 +56,30 @@ export function preloadGameAssets(scene: Phaser.Scene): void {
   scene.load.image('prop_extinguisher', './assets/props/extinguisher.png');
   scene.load.image('prop_crate', './assets/props/crate_papers.png');
   scene.load.image('prop_bento', './assets/props/bento.png');
-  scene.load.image('prop_delivery_box', './assets/props/delivery_box.png');
-  scene.load.image('prop_megaphone', './assets/props/megaphone.png');
-  scene.load.image('prop_stylus', './assets/props/stylus.png');
   scene.load.image('prop_keyboard', './assets/props/keyboard.png');
+}
+
+export function preloadLateAssets(scene: Phaser.Scene): void {
+  const lateList: Array<[string, string]> = [
+    ['bg_stage2', './assets/bg/stage2_conference.jpg'],
+    ['bg_stage3', './assets/bg/stage3_night_neon.jpg'],
+    ['bg_stage4', './assets/bg/stage4_rooftop.jpg'],
+    ['pose_boss_punch', './assets/enemies/boss_punch.png'],
+    ['pose_boss_pie', './assets/enemies/boss_pie_idle.png'],
+    ['prop_megaphone', './assets/props/megaphone.png'],
+    ['prop_delivery_box', './assets/props/delivery_box.png'],
+    ['prop_stylus', './assets/props/stylus.png']
+  ];
+  let queued = false;
+  for (const [key, url] of lateList) {
+    if (!scene.textures.exists(key)) {
+      scene.load.image(key, url);
+      queued = true;
+    }
+  }
+  if (queued && !scene.load.isLoading()) {
+    scene.load.start();
+  }
 }
 
 export function ensureGameTextures(scene: Phaser.Scene): void {
@@ -304,5 +271,139 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  });
+
+  // Comic Slapstick Gore: Crimson Blood/Ketchup Splatters & Floor Puddles!
+  createCanvasTex(scene, 'particle_splat', 26, 26, (ctx) => {
+    ctx.fillStyle = '#d9162a';
+    ctx.strokeStyle = '#4a060e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(13, 13, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ff4757';
+    ctx.beginPath();
+    ctx.arc(10, 10, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  createCanvasTex(scene, 'fx_floor_splat', 130, 56, (ctx) => {
+    ctx.fillStyle = 'rgba(175, 16, 28, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(65, 28, 44, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (const [dx, dy, rx, ry] of [
+      [-45, -6, 14, 6],
+      [48, 5, 16, 6],
+      [-26, 15, 11, 5],
+      [28, -14, 10, 5]
+    ]) {
+      ctx.beginPath();
+      ctx.ellipse(65 + dx, 28 + dy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // Knocked-out Tooth & Broken Glasses Particles
+  createCanvasTex(scene, 'particle_tooth', 18, 22, (ctx) => {
+    ctx.fillStyle = '#fffdf5';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, 4, 2, 10, 14, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillRect(6, 14, 2, 5);
+    ctx.fillRect(10, 14, 2, 5);
+  });
+
+  createCanvasTex(scene, 'particle_glasses', 34, 16, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = 'rgba(130, 220, 255, 0.55)';
+    ctx.fillRect(2, 3, 12, 10);
+    ctx.strokeRect(2, 3, 12, 10);
+    ctx.fillRect(20, 3, 12, 10);
+    ctx.strokeRect(20, 3, 12, 10);
+    ctx.beginPath();
+    ctx.moveTo(14, 7);
+    ctx.lineTo(20, 7);
+    ctx.stroke();
+  });
+
+  // CEO Golden Golf Club (Home-run weapon!)
+  createCanvasTex(scene, 'prop_golf', 96, 36, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = '#d4d9e6';
+    ctx.fillRect(8, 15, 68, 6);
+    ctx.strokeRect(8, 15, 68, 6);
+    ctx.fillStyle = '#ffd700';
+    drawRoundedRect(ctx, 70, 8, 22, 20, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d92b2b';
+    ctx.fillRect(6, 13, 18, 10);
+    ctx.strokeRect(6, 13, 18, 10);
+  });
+
+  // Heavy Gatling Red Stapler!
+  createCanvasTex(scene, 'prop_stapler', 86, 48, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#2d2d39';
+    drawRoundedRect(ctx, 10, 30, 66, 12, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e52538';
+    drawRoundedRect(ctx, 8, 10, 68, 18, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffcc33';
+    ctx.fillRect(58, 14, 12, 6);
+  });
+
+  // Destructible Glowing Work Monitor PC
+  createCanvasTex(scene, 'prop_pc', 100, 96, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#2d3242';
+    ctx.fillRect(42, 66, 16, 18);
+    ctx.strokeRect(42, 66, 16, 18);
+    drawRoundedRect(ctx, 24, 80, 52, 10, 4);
+    ctx.fill();
+    ctx.stroke();
+    drawRoundedRect(ctx, 8, 10, 84, 58, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1ea8ff';
+    ctx.fillRect(15, 17, 70, 44);
+    ctx.fillStyle = '#ffdf3b';
+    ctx.font = '900 13px sans-serif';
+    ctx.fillText('在吗?', 28, 43);
+  });
+
+  // Spinning Heavy Paper Shredder Hazard (slam dizzy enemies in!)
+  createCanvasTex(scene, 'prop_shredder', 106, 114, (ctx) => {
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#33394a';
+    drawRoundedRect(ctx, 14, 24, 78, 82, 8);
+    ctx.fill();
+    ctx.stroke();
+    // Danger hazard stripes on top slot
+    ctx.fillStyle = '#ff4b2b';
+    drawRoundedRect(ctx, 10, 12, 86, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#141418';
+    ctx.fillRect(22, 18, 62, 10);
+    ctx.fillStyle = '#ffcc33';
+    ctx.font = '900 12px sans-serif';
+    ctx.fillText('碎纸处刑!', 22, 66);
+    ctx.fillStyle = '#d9162a';
+    ctx.beginPath();
+    ctx.arc(53, 86, 8, 0, Math.PI * 2);
+    ctx.fill();
   });
 }

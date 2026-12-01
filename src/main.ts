@@ -167,6 +167,11 @@ function renderMetaWallet(): void {
   const meta = loadMetaState();
   metaCoinPill.textContent = `${meta.coins}`;
   shopCoinVal.textContent = `${meta.coins}`;
+  const hellBtn = document.querySelector('.mode-btn[data-mode="hell996"]') as HTMLButtonElement | null;
+  if (hellBtn) {
+    hellBtn.classList.toggle('locked-mode', !meta.hellUnlocked);
+    hellBtn.textContent = meta.hellUnlocked ? '🔥 996 魔鬼加班' : '🔒 996 魔鬼加班';
+  }
 }
 
 function renderShop(): void {
@@ -298,9 +303,19 @@ function renderCharacters(): void {
 
 document.querySelectorAll('.mode-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
+    const mode = (btn as HTMLElement).dataset.mode as GameMode;
+    if (mode === 'hell996' && !loadMetaState().hellUnlocked) {
+      bestRecordText.textContent = '🔒 先通关一次「写字楼大逃杀」即可解锁「996 魔鬼加班」地狱模式！';
+      bestRecordText.style.color = '#ff7b8a';
+      window.setTimeout(() => {
+        bestRecordText.style.color = '';
+        renderBestRecord();
+      }, 2600);
+      return;
+    }
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    selectedMode = (btn as HTMLElement).dataset.mode as GameMode;
+    selectedMode = mode;
   });
 });
 
@@ -515,7 +530,11 @@ const callbacks: SceneCallbacks = {
     resultTag.textContent = summary.victory ? '喜提 N+1 + 全勤奖荣归故里!' : '加班过度 · 被第18版方案埋了';
     resultTitle.textContent = summary.victory ? '准点下班大胜利！' : '今天暂时没顶住...';
     resultSubtitle.textContent = `${summary.characterName} · ${
-      summary.mode === 'story' ? '写字楼大逃杀' : '18:00 准点突围(无尽)'
+      summary.mode === 'story'
+        ? '写字楼大逃杀'
+        : summary.mode === 'hell996'
+          ? '🔥 996 魔鬼加班'
+          : '18:00 准点突围(无尽)'
     }`;
     const trophyHint = summary.newTrophies.length ? ` · 🏆解锁新战利品 x${summary.newTrophies.length}!` : '';
     resultPayout.textContent = `💰 本局 N+1 结算：+${summary.coinsEarned} 赔偿金${trophyHint}`;

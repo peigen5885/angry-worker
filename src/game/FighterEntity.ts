@@ -42,6 +42,8 @@ export interface FighterVisual {
   weapon?: Phaser.GameObjects.Image;
   chairSprite: Phaser.GameObjects.Image;
   extinguisherSprite: Phaser.GameObjects.Image;
+  golfSprite: Phaser.GameObjects.Image;
+  staplerSprite: Phaser.GameObjects.Image;
   dizzyBadge: Phaser.GameObjects.Text;
   telegraphBadge: Phaser.GameObjects.Text;
   lungeSprite?: Phaser.GameObjects.Image;
@@ -56,6 +58,7 @@ export interface FighterVisual {
 export interface Fighter {
   id: string;
   isPlayer: boolean;
+  isAlly?: boolean;
   kind: 'player' | EnemyKind;
   name: string;
   gx: number;
@@ -104,13 +107,16 @@ export interface Fighter {
     | 'execute'
     | 'git_smash'
     | 'code_shot'
-    | 'slap_rush';
+    | 'slap_rush'
+    | 'golf'
+    | 'stapler';
 
   grabbedTarget: Fighter | null;
   grabHitCount: number;
-  carriedPropKind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | null;
+  carriedPropKind: 'coffee' | 'waterjug' | 'chair' | 'extinguisher' | 'golf' | 'stapler' | null;
   chairUses: number;
   extinguisherUses: number;
+  weaponUses: number;
   slowTimer: number;
 
   aiCooldown: number;
@@ -130,6 +136,7 @@ export function createFighterVisual(
     scaleFactor: number;
     label?: string;
     isBoss?: boolean;
+    isAlly?: boolean;
     baseTint?: number | null;
   }
 ): FighterVisual {
@@ -142,37 +149,39 @@ export function createFighterVisual(
   const rigContainer = scene.add.container(0, 0);
   const bw = opts.rig.bodyWidthScale ?? 1.0;
 
+  const legKey = opts.rig.roleKey === 'white' ? 'dark' : opts.rig.roleKey;
+
   // Lead/back boxing arm sits forward-up around chest shoulder so BOTH arms/fists are clearly visible!
   const armBack = scene.add
-    .image(30 * bw, -146, `rig_arm_back_${opts.rig.roleKey}`)
+    .image(30 * bw, -146, 'rig_atlas', `arm_back_${opts.rig.roleKey}`)
     .setOrigin(0.28, 0.25)
     .setScale(0.90);
 
   // Both legs sit cleanly underneath the torso waist/belt!
   const legBack = scene.add
-    .image(-10, -96, `rig_leg_back_${opts.rig.roleKey}`)
+    .image(-10, -96, 'rig_atlas', `leg_back_${legKey}`)
     .setOrigin(0.5, 0.08)
     .setScale(bw, 1);
 
   const legFront = scene.add
-    .image(12, -96, `rig_leg_front_${opts.rig.roleKey}`)
+    .image(12, -96, 'rig_atlas', `leg_front_${legKey}`)
     .setOrigin(0.5, 0.08)
     .setScale(bw, 1);
 
   // Torso overlaps hip pivots cleanly so swinging legs never leave gaps
   const torso = scene.add
-    .image(0, -82, `rig_torso_${opts.rig.roleKey}`)
+    .image(0, -82, 'rig_atlas', `torso_${opts.rig.roleKey}`)
     .setOrigin(0.5, 0.92)
     .setScale(bw, 1);
 
   // Head sits squarely on shirt collar (zero back-neck gap)
   const head = scene.add
-    .image(5, -155, opts.rig.headNormal)
+    .image(5, -155, 'rig_atlas', opts.rig.headNormal.replace(/^rig_/, ''))
     .setOrigin(0.46, 0.88);
 
   // Front arm guards slightly lower near ribcage so both fists frame the chest cleanly
   const armFront = scene.add
-    .image(14 * bw, -135, `rig_arm_${opts.rig.roleKey}`)
+    .image(14 * bw, -135, 'rig_atlas', `arm_${opts.rig.roleKey}`)
     .setOrigin(0.28, 0.25);
 
   const dizzyBadge = scene.add
@@ -210,17 +219,43 @@ export function createFighterVisual(
     .setScale(0.36)
     .setVisible(false);
 
+  const golfSprite = scene.add
+    .image(52, -138, 'prop_golf')
+    .setOrigin(0.15, 0.5)
+    .setScale(1.1)
+    .setVisible(false);
+
+  const staplerSprite = scene.add
+    .image(54, -128, 'prop_stapler')
+    .setOrigin(0.2, 0.5)
+    .setScale(0.92)
+    .setVisible(false);
+
   let lungeSprite: Phaser.GameObjects.Image | undefined;
   if (opts.rig.lungePoseTex) {
+    const tex = scene.textures.exists(opts.rig.lungePoseTex) ? opts.rig.lungePoseTex : 'fx_giant_fist';
     lungeSprite = scene.add
-      .image(12, 0, opts.rig.lungePoseTex)
+      .image(12, 0, tex)
       .setOrigin(0.5, 0.94)
       .setVisible(false);
   }
 
   const smearFist = scene.add.image(122, -126, 'fx_giant_fist').setScale(0.95).setVisible(false);
 
-  rigContainer.add([armBack, legBack, legFront, torso, head, armFront, chairSprite, extinguisherSprite, dizzyBadge, telegraphBadge]);
+  rigContainer.add([
+    armBack,
+    legBack,
+    legFront,
+    torso,
+    head,
+    armFront,
+    chairSprite,
+    extinguisherSprite,
+    golfSprite,
+    staplerSprite,
+    dizzyBadge,
+    telegraphBadge
+  ]);
   if (weapon) rigContainer.add(weapon);
 
   body.add([aura, rigContainer]);
@@ -241,7 +276,7 @@ export function createFighterVisual(
         .text(0, uiTop, opts.label, {
           fontSize: opts.isBoss ? '15px' : '12px',
           fontStyle: 'bold',
-          color: opts.isBoss ? '#ffdf6b' : '#ffffff',
+          color: opts.isBoss ? '#ffdf6b' : opts.isAlly ? '#4ade80' : '#ffffff',
           stroke: '#111111',
           strokeThickness: 4
         })
@@ -249,7 +284,7 @@ export function createFighterVisual(
       root.add(labelText);
     }
 
-    if (!opts.isBoss) {
+    if (!opts.isBoss && !opts.isAlly) {
       hpBg = scene.add.rectangle(0, uiTop + 7, 68, 8, 0x111111);
       hpBar = scene.add.rectangle(-32, uiTop + 7, 64, 5, 0xff4040).setOrigin(0, 0.5);
       armorBg = scene.add.rectangle(0, uiTop + 14, 68, 5, 0x111111).setVisible(false);
@@ -273,6 +308,8 @@ export function createFighterVisual(
     weapon,
     chairSprite,
     extinguisherSprite,
+    golfSprite,
+    staplerSprite,
     dizzyBadge,
     telegraphBadge,
     lungeSprite,
@@ -307,14 +344,16 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     f.state === 'boss_dizzy' ||
     f.state === 'dead';
 
-  const targetHead = isHurtPose
-    ? f.rig.headHurt
-    : f.isPlayer && rageActive && f.rig.headRage
-      ? f.rig.headRage
-      : f.rig.headNormal;
+  const targetHead = (
+    isHurtPose
+      ? f.rig.headHurt
+      : f.isPlayer && rageActive && f.rig.headRage
+        ? f.rig.headRage
+        : f.rig.headNormal
+  ).replace(/^rig_/, '');
 
-  if (v.head.texture.key !== targetHead) {
-    v.head.setTexture(targetHead);
+  if (v.head.frame.name !== targetHead) {
+    v.head.setFrame(targetHead);
   }
   v.dizzyBadge.setVisible(
     f.state === 'grabbed' || f.state === 'juggle' || f.state === 'boss_dizzy' || f.state === 'thrown'
@@ -330,12 +369,20 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
   }
 
   // Decide whether to show full heavy-lunge illustration or articulated rig
+  const hasLungeTex = Boolean(
+    v.lungeSprite && f.rig.lungePoseTex && v.lungeSprite.scene.textures.exists(f.rig.lungePoseTex)
+  );
+  if (hasLungeTex && v.lungeSprite && f.rig.lungePoseTex && v.lungeSprite.texture.key !== f.rig.lungePoseTex) {
+    v.lungeSprite.setTexture(f.rig.lungePoseTex);
+  }
   const useLungePose = Boolean(
-    v.lungeSprite &&
+    hasLungeTex &&
       f.state === 'attack' &&
       f.activeStrikeHeavy &&
       f.activeStrikeKind !== 'extinguisher' &&
       f.activeStrikeKind !== 'chair' &&
+      f.activeStrikeKind !== 'golf' &&
+      f.activeStrikeKind !== 'stapler' &&
       f.activeStrikeKind !== 'whirlwind' &&
       f.activeStrikeKind !== 'execute'
   );
@@ -562,6 +609,24 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
       v.extinguisherSprite.setPosition(62, -130).setRotation(0.42).setScale(0.4);
     } else {
       v.extinguisherSprite.setPosition(34, -124).setRotation(-0.14).setScale(0.35);
+    }
+  }
+
+  v.golfSprite.setVisible(f.carriedPropKind === 'golf' && f.state !== 'downed' && f.state !== 'dead');
+  if (v.golfSprite.visible) {
+    if (f.state === 'attack' && f.activeStrikeKind === 'golf') {
+      v.golfSprite.setPosition(82, -124).setRotation(0.85).setScale(1.3);
+    } else {
+      v.golfSprite.setPosition(34, -142).setRotation(-0.78).setScale(1.08);
+    }
+  }
+
+  v.staplerSprite.setVisible(f.carriedPropKind === 'stapler' && f.state !== 'downed' && f.state !== 'dead');
+  if (v.staplerSprite.visible) {
+    if (f.state === 'attack' && f.activeStrikeKind === 'stapler') {
+      v.staplerSprite.setPosition(74, -132).setRotation(0.08).setScale(1.05);
+    } else {
+      v.staplerSprite.setPosition(48, -128).setRotation(-0.15).setScale(0.92);
     }
   }
 
