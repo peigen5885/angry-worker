@@ -29,6 +29,9 @@ export interface FighterRigConfig {
   headHurt: string;
   lungePoseTex?: string;
   bodyWidthScale?: number;
+  torsoOnly?: boolean;
+  fullBodyTex?: string;
+  hoverBob?: boolean;
 }
 
 export interface FighterVisual {
@@ -43,6 +46,8 @@ export interface FighterVisual {
   torso: Phaser.GameObjects.Image;
   head: Phaser.GameObjects.Image;
   armFront: Phaser.GameObjects.Image;
+  fullBodySprite?: Phaser.GameObjects.Image;
+  dizzyHeadOverlay?: Phaser.GameObjects.Image;
   weapon?: Phaser.GameObjects.Image;
   chairSprite: Phaser.GameObjects.Image;
   extinguisherSprite: Phaser.GameObjects.Image;
@@ -186,38 +191,72 @@ export function createFighterVisual(
 
   const legKey = opts.rig.roleKey === 'white' ? 'dark' : opts.rig.roleKey;
 
+  const safeAtlasKey = (key: string, fallback: string) => {
+    const tex = scene.textures.get('rig_atlas');
+    return tex && tex.has(key) ? key : fallback;
+  };
+
   // Lead/back boxing arm sits forward-up around chest shoulder so BOTH arms/fists are clearly visible!
   const armBack = scene.add
-    .image(30 * bw, -146, 'rig_atlas', `arm_back_${opts.rig.roleKey}`)
+    .image(30 * bw, -146, 'rig_atlas', safeAtlasKey(`arm_back_${opts.rig.roleKey}`, 'arm_back_white'))
     .setOrigin(0.28, 0.25)
     .setScale(0.90);
 
   // Both legs sit cleanly underneath the torso waist/belt!
   const legBack = scene.add
-    .image(-10, -96, 'rig_atlas', `leg_back_${legKey}`)
+    .image(-10, -96, 'rig_atlas', safeAtlasKey(`leg_back_${legKey}`, 'leg_back_dark'))
     .setOrigin(0.5, 0.08)
     .setScale(bw, 1);
 
   const legFront = scene.add
-    .image(12, -96, 'rig_atlas', `leg_front_${legKey}`)
+    .image(12, -96, 'rig_atlas', safeAtlasKey(`leg_front_${legKey}`, 'leg_front_dark'))
     .setOrigin(0.5, 0.08)
     .setScale(bw, 1);
 
   // Torso overlaps hip pivots cleanly so swinging legs never leave gaps
   const torso = scene.add
-    .image(0, -82, 'rig_atlas', `torso_${opts.rig.roleKey}`)
+    .image(0, -82, 'rig_atlas', safeAtlasKey(`torso_${opts.rig.roleKey}`, 'torso_white'))
     .setOrigin(0.5, 0.92)
     .setScale(bw, 1);
 
   // Head sits squarely on shirt collar (zero back-neck gap)
   const head = scene.add
-    .image(5, -155, 'rig_atlas', opts.rig.headNormal.replace(/^rig_/, ''))
+    .image(5, -155, 'rig_atlas', safeAtlasKey(opts.rig.headNormal.replace(/^rig_/, ''), 'head_xiaowang'))
     .setOrigin(0.46, 0.88);
 
   // Front arm guards slightly lower near ribcage so both fists frame the chest cleanly
   const armFront = scene.add
-    .image(14 * bw, -135, 'rig_atlas', `arm_${opts.rig.roleKey}`)
+    .image(14 * bw, -135, 'rig_atlas', safeAtlasKey(`arm_${opts.rig.roleKey}`, 'arm_white'))
     .setOrigin(0.28, 0.25);
+
+  let fullBodySprite: Phaser.GameObjects.Image | undefined;
+  let dizzyHeadOverlay: Phaser.GameObjects.Image | undefined;
+  if (opts.rig.fullBodyTex && scene.textures.exists(opts.rig.fullBodyTex)) {
+    fullBodySprite = scene.add
+      .image(0, 0, opts.rig.fullBodyTex)
+      .setOrigin(0.5, 0.96);
+    armBack.setVisible(false);
+    legBack.setVisible(false);
+    legFront.setVisible(false);
+    torso.setVisible(false);
+    head.setVisible(false);
+    armFront.setVisible(false);
+
+    const hurtKey = opts.rig.headHurt.replace(/^rig_/, '');
+    const atlasTex = scene.textures.get('rig_atlas');
+    if (atlasTex && atlasTex.has(hurtKey)) {
+      dizzyHeadOverlay = scene.add
+        .image(0, -210, 'rig_atlas', hurtKey)
+        .setOrigin(0.5, 0.5)
+        .setScale(0.92)
+        .setVisible(false);
+    }
+  } else if (opts.rig.torsoOnly) {
+    armBack.setVisible(false);
+    armFront.setVisible(false);
+    torso.setOrigin(0.5, 0.86).setScale(bw * 1.08, 1.08);
+    head.setPosition(0, -168);
+  }
 
   const dizzyBadge = scene.add
     .text(8, -252, '💫', { fontSize: '26px' })
@@ -267,7 +306,7 @@ export function createFighterVisual(
     .setVisible(false);
 
   let shieldSprite: Phaser.GameObjects.Image | undefined;
-  if (opts.hasShield) {
+  if (opts.hasShield && !opts.rig.torsoOnly && !opts.rig.fullBodyTex) {
     shieldSprite = scene.add
       .image(42, -124, 'prop_shield')
       .setOrigin(0.5, 0.5)
@@ -310,6 +349,8 @@ export function createFighterVisual(
     head,
     wigSprite,
     armFront,
+    ...(fullBodySprite ? [fullBodySprite] : []),
+    ...(dizzyHeadOverlay ? [dizzyHeadOverlay] : []),
     chairSprite,
     extinguisherSprite,
     golfSprite,
@@ -334,14 +375,16 @@ export function createFighterVisual(
   let armorBar: Phaser.GameObjects.Rectangle | undefined;
 
   if (!opts.isPlayer) {
-    const uiTop = -278 * opts.scaleFactor;
+    const uiTop = -282 * opts.scaleFactor;
     if (opts.label) {
       labelText = scene.add
-        .text(0, uiTop, opts.label, {
-          fontSize: opts.isBoss ? '15px' : '12px',
+        .text(0, uiTop - 8, opts.label, {
+          fontSize: opts.isBoss ? '15px' : '13px',
           fontStyle: 'bold',
-          color: opts.isBoss ? '#ffdf6b' : opts.isAlly ? '#4ade80' : '#ffffff',
-          stroke: '#111111',
+          color: opts.isBoss ? '#ffe45e' : opts.isAlly ? '#6bffa8' : '#fff3d6',
+          backgroundColor: opts.isBoss ? 'rgba(34, 10, 22, 0.88)' : 'rgba(14, 12, 22, 0.82)',
+          padding: { x: 7, y: 3 },
+          stroke: '#09080f',
           strokeThickness: 4
         })
         .setOrigin(0.5, 1);
@@ -369,6 +412,8 @@ export function createFighterVisual(
     torso,
     head,
     armFront,
+    fullBodySprite,
+    dizzyHeadOverlay,
     weapon,
     chairSprite,
     extinguisherSprite,
@@ -422,8 +467,14 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
         : f.rig.headNormal
   ).replace(/^rig_/, '');
 
-  if (v.head.frame.name !== targetHead) {
-    v.head.setFrame(targetHead);
+  if (!v.fullBodySprite && v.head.frame.name !== targetHead) {
+    const atlasTex = v.head.scene.textures.get('rig_atlas');
+    if (atlasTex && atlasTex.has(targetHead)) {
+      v.head.setFrame(targetHead);
+    }
+  }
+  if (v.dizzyHeadOverlay) {
+    v.dizzyHeadOverlay.setVisible(false);
   }
   v.dizzyBadge.setVisible(
     f.state === 'grabbed' ||
@@ -480,6 +531,8 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
 
   // Crisp comic hit recoil tint + elemental status tints (never turns into blinding solid white!)
   const parts: Phaser.GameObjects.Image[] = [v.armBack, v.legBack, v.legFront, v.torso, v.head, v.armFront];
+  if (v.fullBodySprite) parts.push(v.fullBodySprite);
+  if (v.dizzyHeadOverlay) parts.push(v.dizzyHeadOverlay);
   if (v.lungeSprite) parts.push(v.lungeSprite);
 
   for (const part of parts) {
@@ -541,7 +594,7 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
   v.legBack.setAngle(0).setPosition(-10, -96);
   v.legFront.setAngle(0).setPosition(12, -96);
   v.torso.setAngle(0).setPosition(0, -82);
-  v.head.setAngle(0).setPosition(5, -155);
+  v.head.setAngle(0).setPosition(f.rig.torsoOnly ? 0 : 5, f.rig.torsoOnly ? -168 : -155);
   v.armFront.setAngle(4).setPosition(14 * bw, -135).setScale(1);
 
   if (f.state === 'move' || f.state === 'boss_charge' || f.state === 'grabbing') {
@@ -805,7 +858,9 @@ export function syncFighterVisual(f: Fighter, rageActive: boolean): { stepped: b
     v.weapon.setVisible(false);
   }
 
-  v.body.setPosition(0, liftY);
+  const hoverOffset = f.rig.hoverBob ? Math.sin(f.animTime * 4.5) * 9 - 14 : 0;
+  const fullWalkBob = v.fullBodySprite && (f.state === 'move' || f.state === 'boss_charge') ? -Math.abs(Math.sin(f.walkPhase)) * 5 : 0;
+  v.body.setPosition(0, liftY + hoverOffset + fullWalkBob);
   v.body.setScale(scaleX, scaleY);
   v.body.setAngle(bodyAngle);
 

@@ -32,6 +32,13 @@ const stageFrame = document.getElementById('stage-frame')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
 const heroPreviewImg = document.getElementById('hero-preview-img') as HTMLImageElement;
 const heroLoadingBadge = document.getElementById('hero-loading-badge')!;
+const heroBgWord = document.getElementById('hero-bg-word')!;
+const heroBossChain = document.getElementById('hero-boss-chain')!;
+const heroWeaponLabel = document.getElementById('hero-weapon-label')!;
+const heroWeaponText = document.getElementById('hero-weapon-text')!;
+const statPow = document.getElementById('stat-pow')!;
+const statSpd = document.getElementById('stat-spd')!;
+const statRng = document.getElementById('stat-rng')!;
 const heroPreviewName = document.getElementById('hero-preview-name')!;
 const heroPreviewTag = document.getElementById('hero-preview-tag')!;
 const heroPreviewDesc = document.getElementById('hero-preview-desc')!;
@@ -88,12 +95,16 @@ const btnSound = document.getElementById('btn-sound')!;
 const btnHome = document.getElementById('btn-home')!;
 const toastBanner = document.getElementById('toast-banner')!;
 const weaponSlotsEl = document.getElementById('weapon-slots')!;
+const weaponDrawer = document.getElementById('weapon-drawer')!;
+const btnWeaponLib = document.getElementById('btn-weapon-lib')!;
+const btnCloseWeaponDrawer = document.getElementById('btn-close-weapon-drawer')!;
+const weaponLibCur = document.getElementById('weapon-lib-cur')!;
 const laserHeatWrap = document.getElementById('laser-heat-wrap')!;
 const laserHeatFill = document.getElementById('laser-heat-fill')!;
 const hudSigStatus = document.getElementById('hud-sig-status')!;
-const touchControls = document.getElementById('touch-controls')!;
+const joystickZone = document.getElementById('joystick-zone')!;
+const touchActions = document.getElementById('touch-actions')!;
 const pcKeysBar = document.getElementById('pc-keys-bar')!;
-const btnSigUlt = document.getElementById('btn-sig-ult')!;
 const btnHalfRage = document.getElementById('btn-half-rage')!;
 const btnHalfRageLabel = document.getElementById('btn-half-rage-label')!;
 const btnRage = document.getElementById('btn-rage')!;
@@ -120,7 +131,8 @@ let toastTimer: number | null = null;
 let lastSummary: RunSummary | null = null;
 
 function syncPadVisibility(): void {
-  touchControls.classList.toggle('hidden', !showVirtualPad);
+  joystickZone.classList.toggle('hidden', !showVirtualPad);
+  touchActions.classList.toggle('hidden', !showVirtualPad);
   pcKeysBar.classList.toggle('hidden', showVirtualPad || isTouchDevice);
   btnTogglePad.style.opacity = showVirtualPad ? '1' : '0.6';
 }
@@ -289,13 +301,84 @@ function renderShop(): void {
   }
 }
 
+const HERO_MENU_META: Record<
+  string,
+  {
+    bgWord: string;
+    bgUrl: string;
+    glow: string;
+    bossChain: string;
+    weaponTitle: string;
+    weaponText: string;
+    pow: number;
+    spd: number;
+    rng: number;
+  }
+> = {
+  xiaowang: {
+    bgWord: 'XIAOWANG',
+    bgUrl: './assets/bg/office_panorama.jpg',
+    glow: 'rgba(255, 75, 43, 0.44)',
+    bossChain: '冷面考勤专员 ➔ 画饼董事长',
+    weaponTitle: '专属武器 · 铁拳 & 十米折凳',
+    weaponText: '4段疾风重拳 + K键抓投同事当保龄球砸飞全场',
+    pow: 84,
+    spd: 86,
+    rng: 64
+  },
+  laozhang: {
+    bgWord: 'LAOZHANG',
+    bgUrl: './assets/bg/zhang_bg2_server.jpg',
+    glow: 'rgba(36, 210, 255, 0.44)',
+    bossChain: '否决总监 ➔ CTO ➔ AI裁员主脑',
+    weaponTitle: '专属武器 · 发光机械键盘巨剑',
+    weaponText: '宽幅横扫 + 青轴键帽飞剑 + Ctrl+Z 黑洞吸怪',
+    pow: 92,
+    spd: 68,
+    rng: 94
+  },
+  xiaoge: {
+    bgWord: 'XIAOGE',
+    bgUrl: './assets/bg/xiaoge_bg1_gate.jpg',
+    glow: 'rgba(255, 204, 51, 0.44)',
+    bossChain: '苛刻站长 ➔ 超时算法中枢',
+    weaponTitle: '专属武器 · 恒温防爆箱 & 电驴车队',
+    weaponText: '最高移速滑铲突击 + Space电驴冲锋 + R百箱空投',
+    pow: 78,
+    spd: 98,
+    rng: 74
+  },
+  amei: {
+    bgWord: 'AMEI',
+    bgUrl: './assets/bg/amei_bg1_studio.jpg',
+    glow: 'rgba(200, 80, 255, 0.44)',
+    bossChain: '4A设计总监 ➔ 第99版甲方大鳄',
+    weaponTitle: '专属武器 · 两米压感笔 & 矢量裁切',
+    weaponText: '中距穿透连刺 + K矢量禁锢阵 + R全屏CMYK裁切斩',
+    pow: 86,
+    spd: 82,
+    rng: 88
+  }
+};
+
 function updateHeroPreview(): void {
   const ch = getCharacterById(selectedCharId);
+  const meta = HERO_MENU_META[ch.id] ?? HERO_MENU_META.xiaowang;
   const targetUrl = PORTRAIT_MAP[ch.id] ?? './assets/heroes/xiaowang_idle.png';
   heroPreviewName.textContent = ch.name;
-  heroPreviewTag.textContent = ch.title.split(' · ')[1] ?? ch.title;
+  heroPreviewTag.textContent = ch.title;
   heroPreviewDesc.textContent = ch.description;
   heroPreviewUlt.textContent = ch.ultimateName;
+  heroBgWord.textContent = meta.bgWord;
+  heroBossChain.textContent = meta.bossChain;
+  heroWeaponLabel.textContent = meta.weaponTitle;
+  heroWeaponText.textContent = meta.weaponText;
+  statPow.style.width = `${meta.pow}%`;
+  statSpd.style.width = `${meta.spd}%`;
+  statRng.style.width = `${meta.rng}%`;
+  menuOverlay.style.setProperty('--hero-color', ch.badgeColor);
+  menuOverlay.style.setProperty('--hero-glow', meta.glow);
+  menuOverlay.style.backgroundImage = `url('${meta.bgUrl}')`;
 
   const cached = portraitCache.get(targetUrl);
   if (cached && cached.complete && cached.naturalWidth > 0) {
@@ -403,7 +486,21 @@ const LOADING_TIPS = [
   '小贴士：场景里的红色灭火器可冻结全场，冒烟打印机一拳打爆能炸翻四周！'
 ];
 
+const WEAPON_SHORT_LABELS: Record<string, string> = {
+  native: '本命',
+  mop: '拖把',
+  tapegun: '胶带',
+  baton: '电棒',
+  wok: '铁勺',
+  katana: '武士',
+  laser: '激光'
+};
+
 function renderWeaponBar(hud: HudSnapshot): void {
+  const activeDef = WEAPONS.find((w) => w.id === hud.equippedWeapon) ?? WEAPONS[0];
+  const shortActive = WEAPON_SHORT_LABELS[activeDef.id] ?? activeDef.name;
+  weaponLibCur.textContent = `${activeDef.icon} ${shortActive}`;
+
   const key = `${hud.equippedWeapon}:${hud.unlockedWeapons.join(',')}`;
   if (key === lastWeaponBarKey) return;
   lastWeaponBarKey = key;
@@ -415,11 +512,13 @@ function renderWeaponBar(hud: HudSnapshot): void {
     btn.type = 'button';
     btn.className = `weapon-slot-btn ${active ? 'active' : ''} ${owned ? '' : 'locked'}`;
     btn.title = `${w.profession} · ${w.name} (${w.synergyHint})`;
-    btn.textContent = `[${w.slot}]${w.icon}${w.name}${owned ? '' : '🔒'}`;
+    btn.textContent = `[${w.slot}] ${w.icon} ${w.name}${owned ? '' : ' 🔒'}`;
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       btn.blur();
+      if (!owned) return;
       inputMgr.queueWeaponSlot(w.slot);
+      weaponDrawer.classList.add('hidden');
     });
     weaponSlotsEl.appendChild(btn);
   }
@@ -438,6 +537,7 @@ const callbacks: SceneCallbacks = {
   },
 
   onHudUpdate: (hud: HudSnapshot) => {
+    if ((window as unknown as { __qaPauseHud?: boolean }).__qaPauseHud) return;
     const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
     hudHpFill.style.width = `${hpPct}%`;
     hudHpText.textContent = `${hud.hp} / ${hud.maxHp}`;
@@ -481,17 +581,14 @@ const callbacks: SceneCallbacks = {
     laserHeatFill.style.width = `${hud.laserHeat}%`;
 
     if (hud.timeStopActive) {
-      hudSigStatus.textContent = '⏱️ sudo rm -rf / 时停中!! 快打标记!';
+      hudSigStatus.textContent = '⏱️ 时停中!! 快打标记!';
       hudSigStatus.classList.add('ready');
-      btnSigUlt.classList.add('hidden');
     } else if (hud.signatureReady) {
-      hudSigStatus.textContent = '🌟 [R] 本命神器就绪！(按R)';
+      hudSigStatus.textContent = '🌟 本命[R]就绪!';
       hudSigStatus.classList.add('ready');
-      btnSigUlt.classList.remove('hidden');
     } else {
-      hudSigStatus.textContent = `🔒 [R]本命 (怒${hud.rage}% · 连${hud.combo}/25)`;
+      hudSigStatus.textContent = `🔒 [R]本命 ${hud.rage}%·${hud.combo}/25`;
       hudSigStatus.classList.remove('ready');
-      btnSigUlt.classList.add('hidden');
     }
 
     if (hud.combo >= 2) {
@@ -741,12 +838,22 @@ function launchBattle(): void {
     btnRageLabel.textContent = '404蓝屏劫';
     btnHalfRageLabel.textContent = 'Ctrl+Alt+Del';
     pcKeysBar.textContent =
-      'WASD移动 · J重击/JJK全栈斩 · K抓投/绝技 · 1-7/Tab切生活武器 · L闪避 · E震飞 · Space大招 · R本命时停';
+      'WASD移动 · J重击/JJK全栈斩 · K黑洞吸怪 · 1-7/Tab切武器 · L闪避 · E震飞 · Space大招 · R本命时停';
+  } else if (p.id === 'xiaoge') {
+    btnRageLabel.textContent = '无敌风火轮';
+    btnHalfRageLabel.textContent = '甩单加速爆';
+    pcKeysBar.textContent =
+      'WASD移动 · J旋风连击/JJK爆箱 · K回旋保温箱 · 1-7/Tab切武器 · L闪避 · E震飞 · Space电驴车队 · R百箱空投';
+  } else if (p.id === 'amei') {
+    btnRageLabel.textContent = '终稿.psd轰炸';
+    btnHalfRageLabel.textContent = '一键Ctrl+Z';
+    pcKeysBar.textContent =
+      'WASD移动 · J压感突刺/JJK爆破 · K矢量禁锢阵 · 1-7/Tab切武器 · L闪避 · E震飞 · Space终稿图层 · R矢量裁切斩';
   } else {
     btnRageLabel.textContent = '如来神掌';
     btnHalfRageLabel.textContent = '拍桌震飞';
     pcKeysBar.textContent =
-      'WASD移动 · J连拳/JJK升龙破 · K抓投/绝技 · 1-7/Tab切生活武器 · L闪避 · E震飞 · Space大招 · R本命十米折凳';
+      'WASD移动 · J连拳/JJK升龙破 · K抓投/绝技 · 1-7/Tab切武器 · L闪避 · E震飞 · Space大招 · R本命十米折凳';
   }
 
   menuOverlay.classList.add('hidden');
@@ -785,6 +892,25 @@ hudSigStatus.addEventListener('click', (ev) => {
   ev.stopPropagation();
   hudSigStatus.blur();
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' }));
+});
+
+btnWeaponLib.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  btnWeaponLib.blur();
+  weaponDrawer.classList.toggle('hidden');
+});
+
+btnCloseWeaponDrawer.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  weaponDrawer.classList.add('hidden');
+});
+
+window.addEventListener('pointerdown', (ev) => {
+  if (weaponDrawer.classList.contains('hidden')) return;
+  const target = ev.target as Node | null;
+  if (target && !weaponDrawer.contains(target) && !btnWeaponLib.contains(target)) {
+    weaponDrawer.classList.add('hidden');
+  }
 });
 
 btnCloseShop.addEventListener('click', () => {
@@ -864,8 +990,7 @@ btnCopySummary.addEventListener('click', async () => {
   }
 });
 
-menuOverlay.style.background =
-  "linear-gradient(120deg, rgba(16, 13, 24, 0.78), rgba(28, 18, 28, 0.65)), url('./assets/bg/office_panorama.jpg') center / cover no-repeat";
+menuOverlay.style.backgroundImage = "url('./assets/bg/office_panorama.jpg')";
 
 precachePortraits();
 renderMetaWallet();

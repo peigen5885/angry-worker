@@ -58,11 +58,19 @@ export type EnemyKind =
   | 'pm_grunt'
   | 'qa_shield'
   | 'ops_rusher'
+  | 'gate_guard'
+  | 'dispatcher'
+  | 'revision_clerk'
+  | 'client_exec'
   | 'boss_hr'
   | 'boss_pm'
   | 'boss_cto'
   | 'boss_ai_core'
-  | 'boss_pie';
+  | 'boss_pie'
+  | 'boss_station'
+  | 'boss_algo'
+  | 'boss_4a'
+  | 'boss_client_king';
 export type StageBiome =
   | 'office'
   | 'conference'
@@ -71,7 +79,15 @@ export type StageBiome =
   | 'scrum'
   | 'server'
   | 'matrix'
-  | 'aicore';
+  | 'aicore'
+  | 'xg_gate'
+  | 'xg_station'
+  | 'xg_highway'
+  | 'xg_hub'
+  | 'am_studio'
+  | 'am_printing'
+  | 'am_gallery'
+  | 'am_tower';
 
 export interface DialogLine {
   speaker: 'player' | 'leader' | 'hr' | 'ceo';

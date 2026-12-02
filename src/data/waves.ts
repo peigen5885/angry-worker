@@ -537,17 +537,345 @@ export const ZHANG_STORY_WAVES: WaveDef[] = [
   }
 ];
 
+/**
+ * 极速小哥独立战役：《午夜骑士掀翻超时算法线》（5关）
+ * 100% 全新骑手街景与算法超算背景：小区门闸(xg_gate) -> 配送站点(xg_station) -> 午夜高架(xg_highway) -> 算法中枢塔顶(xg_hub)
+ * 专属敌军：冷面门卫(gate_guard) / 催单调度(dispatcher) / 高压罚单督导(ops_rusher)
+ * 专属 Boss：苛刻站点站长(boss_station) -> 平台超时算法中枢(boss_algo)
+ */
+export const XIAOGE_STORY_WAVES: WaveDef[] = [
+  {
+    id: 1,
+    biome: 'xg_gate',
+    label: '小哥线 1-1 · 小区铁闸拦路门卫',
+    triggerX: 220,
+    arenaWidth: 1280,
+    introBanter: '「“外卖不许进小区，自己走三公里！”——老子保温箱直接抡上去！！」',
+    cutscene: [
+      {
+        speaker: 'leader',
+        name: '冷面门卫大爷',
+        text: '「站住！业主说外卖员不许进大门，超时扣款自己认倒霉！」'
+      },
+      {
+        speaker: 'player',
+        name: '极速小哥',
+        text: '「前面倒计时剩 12 秒了你还拦？今天连人带保温箱一起碾过去！」'
+      }
+    ],
+    dropCoffee: true,
+    crates: 2,
+    spawns: [
+      { kind: 'gate_guard', count: 4, side: 'right' },
+      { kind: 'dispatcher', count: 2, side: 'right' }
+    ],
+    subWaves: [
+      [
+        { kind: 'gate_guard', count: 3, side: 'left' },
+        { kind: 'dispatcher', count: 2, side: 'right' }
+      ]
+    ]
+  },
+  {
+    id: 2,
+    biome: 'xg_station',
+    label: '小哥线 1-2 · 站点派单大厅大乱斗',
+    triggerX: 740,
+    arenaWidth: 1280,
+    introBanter: '「语音催单狂响不停？用防爆保温箱把调度台直接掀翻！」',
+    dropChair: true,
+    dropExtinguisher: true,
+    crates: 2,
+    spawns: [
+      { kind: 'dispatcher', count: 4, side: 'right' },
+      { kind: 'gate_guard', count: 2, side: 'left' }
+    ],
+    subWaves: [
+      [
+        { kind: 'ops_rusher', count: 2, side: 'left' },
+        { kind: 'dispatcher', count: 3, side: 'right' }
+      ]
+    ]
+  },
+  {
+    id: 3,
+    biome: 'xg_station',
+    label: '小哥线 2-1 · 苛刻站点站长「锁车警告」',
+    triggerX: 1180,
+    arenaWidth: 1280,
+    isBossWave: true,
+    cutscene: [
+      {
+        speaker: 'hr',
+        name: 'BOSS·苛刻站点站长',
+        text: '「差评一个扣 200！敢反抗今天用大铁钳直接锁死你的电驴！」'
+      },
+      {
+        speaker: 'player',
+        name: '极速小哥',
+        text: '「天天克扣单价还想锁我车？老子先拿你那大喇叭砸个稀巴烂！！」'
+      }
+    ],
+    dropCoffee: true,
+    dropExtinguisher: true,
+    spawns: [
+      { kind: 'boss_station', count: 1, side: 'right' },
+      { kind: 'gate_guard', count: 2, side: 'left' }
+    ],
+    routeChoices: [
+      {
+        id: 'algo_overload',
+        tag: '满压开局',
+        title: '⚡ 拔掉站点限速监控桩',
+        desc: '下关 100% 满怒进场，开局直接风火轮清场！',
+        effect: 'server_rage'
+      },
+      {
+        id: 'pantry_loot',
+        tag: '稳健回血',
+        title: '🥤 横扫夜宵补给站',
+        desc: '立刻回复 40% 血量并带满冰美式加速！',
+        effect: 'pantry_heal'
+      }
+    ]
+  },
+  {
+    id: 4,
+    biome: 'xg_highway',
+    label: '小哥线 2-2 · 午夜高架算力追单疾驰廊',
+    triggerX: 620,
+    arenaWidth: 1280,
+    wechatRain: true,
+    introBanter: '「“系统已自动为您派单顺路8单”——顺你大爷！全部打碎！！」',
+    dropGolf: true,
+    pcs: 2,
+    spawns: [
+      { kind: 'dispatcher', count: 4, side: 'both' },
+      { kind: 'gate_guard', count: 3, side: 'right' }
+    ],
+    subWaves: [
+      [
+        { kind: 'ops_rusher', count: 3, side: 'left' },
+        { kind: 'dispatcher', count: 3, side: 'right' }
+      ]
+    ]
+  },
+  {
+    id: 5,
+    biome: 'xg_hub',
+    label: '小哥线 终章 · 云端「超时算法中枢塔顶」决战！',
+    triggerX: 700,
+    arenaWidth: 1360,
+    isBossWave: true,
+    cutscene: [
+      {
+        speaker: 'ceo',
+        name: '终极中枢·平台超时算法',
+        text: '「[倒计时 00:00] 配送时间已压缩至物理极限，超时扣款程序启动！」'
+      },
+      {
+        speaker: 'player',
+        name: '极速小哥',
+        text: '「压缩你大爷！看老子无敌风火轮今天物理免单、砸穿算法机房！！」'
+      }
+    ],
+    victoryCutscene: [
+      {
+        speaker: 'player',
+        name: '极速小哥',
+        text: '「算法核心彻底烧毁！这单免单！前面金库和电闸挑一个一脚踹爆！！」'
+      }
+    ],
+    dropCoffee: true,
+    dropExtinguisher: true,
+    pcs: 2,
+    spawns: [
+      { kind: 'boss_algo', count: 1, side: 'right' },
+      { kind: 'dispatcher', count: 2, side: 'left' },
+      { kind: 'gate_guard', count: 2, side: 'right' }
+    ]
+  }
+];
+
+/**
+ * 毒舌阿美独立战役：《乙方设计师暴打甲方爸爸线》（5关）
+ * 100% 全新设计圈背景：通宵工作室(am_studio) -> CMYK印刷车间(am_printing) -> 奢华甲方展厅(am_gallery) -> 99层翡翠董事殿堂(am_tower)
+ * 专属敌军：改稿专员(revision_clerk) / PPT怪(ppt_slinger) / 甲方经理(client_exec)
+ * 专属 Boss：空降 4A 设计总监(boss_4a) -> 终稿第99版甲方大鳄(boss_client_king)
+ */
+export const AMEI_STORY_WAVES: WaveDef[] = [
+  {
+    id: 1,
+    biome: 'am_studio',
+    label: '阿美线 1-1 · 4A 魔改通宵设计工作室',
+    triggerX: 220,
+    arenaWidth: 1280,
+    introBanter: '「“这版挺好的，但再给我出 10 版选选！”——接我两米数位笔！！」',
+    cutscene: [
+      {
+        speaker: 'leader',
+        name: '改稿专员',
+        text: '「阿美啊，客户说 Logo 要再放大同时显得小巧一点，今晚出 10 版！」'
+      },
+      {
+        speaker: 'player',
+        name: '毒舌阿美',
+        text: '「放大小巧你个头！今天我用数位压感笔把你们全框选进回收站！！」'
+      }
+    ],
+    dropCoffee: true,
+    crates: 2,
+    spawns: [
+      { kind: 'revision_clerk', count: 4, side: 'right' },
+      { kind: 'ppt_slinger', count: 2, side: 'right' }
+    ],
+    subWaves: [
+      [
+        { kind: 'revision_clerk', count: 3, side: 'left' },
+        { kind: 'client_exec', count: 2, side: 'right' }
+      ]
+    ]
+  },
+  {
+    id: 2,
+    biome: 'am_printing',
+    label: '阿美线 1-2 · CMYK 数码印刷加急车间',
+    triggerX: 740,
+    arenaWidth: 1280,
+    introBanter: '「一堆指手画脚的甲方经理冲过来了！用 Ctrl+Z 矢量阵全部定身！」',
+    dropChair: true,
+    dropStapler: true,
+    printers: 1,
+    spawns: [
+      { kind: 'client_exec', count: 3, side: 'right' },
+      { kind: 'revision_clerk', count: 3, side: 'left' }
+    ],
+    subWaves: [
+      [
+        { kind: 'ppt_slinger', count: 3, side: 'right' },
+        { kind: 'client_exec', count: 2, side: 'left' }
+      ]
+    ]
+  },
+  {
+    id: 3,
+    biome: 'am_gallery',
+    label: '阿美线 2-1 · 空降 4A 设计总监「比例尺审判」',
+    triggerX: 1180,
+    arenaWidth: 1280,
+    isBossWave: true,
+    cutscene: [
+      {
+        speaker: 'hr',
+        name: 'BOSS·空降 4A 设计总监',
+        text: '「阿美，你的排版缺乏【呼吸感】和【松弛感】，留白要再满一点！」'
+      },
+      {
+        speaker: 'player',
+        name: '毒舌阿美',
+        text: '「松弛你大爷！看我一笔戳穿你那根黄金比例尺！！」'
+      }
+    ],
+    dropCoffee: true,
+    dropExtinguisher: true,
+    spawns: [
+      { kind: 'boss_4a', count: 1, side: 'right' },
+      { kind: 'client_exec', count: 2, side: 'left' }
+    ],
+    routeChoices: [
+      {
+        id: 'psd_rage',
+        tag: '满怒开局',
+        title: '🎨 超频数位板满怒图层',
+        desc: '下关 100% 满怒进场，开局直接终稿.psd 轰炸！',
+        effect: 'server_rage'
+      },
+      {
+        id: 'pantry_loot',
+        tag: '冰美式续命',
+        title: '🥤 喝光总监珍藏手冲咖啡',
+        desc: '回复 40% 血量并立刻刷出灭火器清场！',
+        effect: 'pantry_heal'
+      }
+    ]
+  },
+  {
+    id: 4,
+    biome: 'am_gallery',
+    label: '阿美线 2-2 · 02:30 终稿 V99_最终版_不改了',
+    triggerX: 620,
+    arenaWidth: 1280,
+    wechatRain: true,
+    introBanter: '「凌晨两点半连发 59 秒微信语音？全部用图层轰炸清出一条血路！」',
+    dropGolf: true,
+    printers: 2,
+    spawns: [
+      { kind: 'client_exec', count: 4, side: 'both' },
+      { kind: 'revision_clerk', count: 3, side: 'right' }
+    ],
+    subWaves: [
+      [
+        { kind: 'ppt_slinger', count: 3, side: 'left' },
+        { kind: 'client_exec', count: 3, side: 'right' }
+      ]
+    ]
+  },
+  {
+    id: 5,
+    biome: 'am_tower',
+    label: '阿美线 终章 · 99层董事殿堂「终稿第99版甲方大鳄」决战！',
+    triggerX: 700,
+    arenaWidth: 1360,
+    isBossWave: true,
+    cutscene: [
+      {
+        speaker: 'ceo',
+        name: '终极魔王·第99版甲方大鳄',
+        text: '「阿美啊，最后再微调回第 1 版感觉就结款！接我“再改一版”玉玺！」'
+      },
+      {
+        speaker: 'player',
+        name: '毒舌阿美',
+        text: '「微调回第1版？今天拿你这颗翡翠玉玺给你盖个【物理结款】印章！！」'
+      }
+    ],
+    victoryCutscene: [
+      {
+        speaker: 'player',
+        name: '毒舌阿美',
+        text: '「甲方大鳄终于签字结款！前面老总椅和黄金金库随便挑一个砸烂庆祝下班！！」'
+      }
+    ],
+    dropCoffee: true,
+    dropExtinguisher: true,
+    crates: 1,
+    shredders: 1,
+    spawns: [
+      { kind: 'boss_client_king', count: 1, side: 'right' },
+      { kind: 'client_exec', count: 2, side: 'left' },
+      { kind: 'revision_clerk', count: 2, side: 'right' }
+    ]
+  }
+];
+
 export const STORY_WAVES: WaveDef[] = WANG_STORY_WAVES;
 
 export function getCampaignWaves(characterId: string): WaveDef[] {
-  return characterId === 'laozhang' ? ZHANG_STORY_WAVES : WANG_STORY_WAVES;
+  if (characterId === 'laozhang') return ZHANG_STORY_WAVES;
+  if (characterId === 'xiaoge') return XIAOGE_STORY_WAVES;
+  if (characterId === 'amei') return AMEI_STORY_WAVES;
+  return WANG_STORY_WAVES;
 }
 
 export function buildEndlessWave(waveNum: number, characterId = 'xiaowang'): WaveDef {
   const biomes: WaveDef['biome'][] =
     characterId === 'laozhang'
       ? ['scrum', 'server', 'matrix', 'aicore']
-      : ['office', 'conference', 'night', 'rooftop'];
+      : characterId === 'xiaoge'
+        ? ['xg_gate', 'xg_station', 'xg_highway', 'xg_hub']
+        : characterId === 'amei'
+          ? ['am_studio', 'am_printing', 'am_gallery', 'am_tower']
+          : ['office', 'conference', 'night', 'rooftop'];
   const biome = biomes[(waveNum - 1) % biomes.length];
   const isBoss = waveNum % 4 === 0;
   const countScale = Math.min(4, Math.floor(waveNum / 2));
@@ -572,6 +900,53 @@ export function buildEndlessWave(waveNum: number, characterId = 'xiaowang'): Wav
         { kind: 'qa_shield', count: Math.max(1, Math.floor(waveNum / 2)), side: 'left' },
         ...(isBoss
           ? [{ kind: (waveNum % 8 === 0 ? 'boss_ai_core' : waveNum % 6 === 0 ? 'boss_cto' : 'boss_pm') as WaveDef['spawns'][0]['kind'], count: 1, side: 'right' as const }]
+          : [])
+      ]
+    };
+  }
+
+  if (characterId === 'xiaoge') {
+    return {
+      id: waveNum,
+      biome,
+      label: `极速无尽突围 第 ${waveNum} 波${isBoss ? ' ⚠️ 算法BOSS空降!' : ''}`,
+      triggerX: 300,
+      arenaWidth: 1400,
+      introBanter: isBoss ? '「站点站长带算法中枢封路！直接风火轮冲穿！！」' : '「又加8单超时单？看我保温箱横扫！」',
+      wechatRain: waveNum % 2 === 0,
+      dropCoffee: waveNum % 2 === 1,
+      dropExtinguisher: waveNum % 2 === 0,
+      isBossWave: isBoss,
+      spawns: [
+        { kind: 'gate_guard', count: 3 + countScale, side: 'both' },
+        { kind: 'dispatcher', count: 2 + Math.floor(waveNum / 3), side: 'right' },
+        { kind: 'ops_rusher', count: Math.max(1, Math.floor(waveNum / 2)), side: 'left' },
+        ...(isBoss
+          ? [{ kind: (waveNum % 8 === 0 ? 'boss_algo' : 'boss_station') as WaveDef['spawns'][0]['kind'], count: 1, side: 'right' as const }]
+          : [])
+      ]
+    };
+  }
+
+  if (characterId === 'amei') {
+    return {
+      id: waveNum,
+      biome,
+      label: `设计无尽突围 第 ${waveNum} 波${isBoss ? ' ⚠️ 甲方大鳄空降!' : ''}`,
+      triggerX: 300,
+      arenaWidth: 1400,
+      introBanter: isBoss ? '「甲方大鳄亲自督促改第99版！图层轰炸教他做人！！」' : '「又要五彩斑斓的黑？两米压感笔伺候！」',
+      wechatRain: waveNum % 2 === 0,
+      dropCoffee: waveNum % 2 === 1,
+      dropExtinguisher: waveNum % 2 === 0,
+      printers: 1,
+      isBossWave: isBoss,
+      spawns: [
+        { kind: 'revision_clerk', count: 3 + countScale, side: 'both' },
+        { kind: 'client_exec', count: 2 + Math.floor(waveNum / 3), side: 'right' },
+        { kind: 'ppt_slinger', count: Math.max(1, Math.floor(waveNum / 2)), side: 'left' },
+        ...(isBoss
+          ? [{ kind: (waveNum % 8 === 0 ? 'boss_client_king' : 'boss_4a') as WaveDef['spawns'][0]['kind'], count: 1, side: 'right' as const }]
           : [])
       ]
     };

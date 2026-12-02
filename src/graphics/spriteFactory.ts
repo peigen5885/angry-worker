@@ -38,8 +38,22 @@ function drawRoundedRect(
 }
 
 export function preloadGameAssets(scene: Phaser.Scene, characterId = 'xiaowang'): void {
-  const startBgKey = characterId === 'laozhang' ? 'bg_zhang_scrum' : 'bg_office_wide';
-  const startBgUrl = characterId === 'laozhang' ? './assets/bg/zhang_bg1_scrum.jpg' : './assets/bg/office_panorama.jpg';
+  const startBgKey =
+    characterId === 'laozhang'
+      ? 'bg_zhang_scrum'
+      : characterId === 'xiaoge'
+        ? 'bg_xg_gate'
+        : characterId === 'amei'
+          ? 'bg_am_studio'
+          : 'bg_office_wide';
+  const startBgUrl =
+    characterId === 'laozhang'
+      ? './assets/bg/zhang_bg1_scrum.jpg'
+      : characterId === 'xiaoge'
+        ? './assets/bg/xiaoge_bg1_gate.jpg'
+        : characterId === 'amei'
+          ? './assets/bg/amei_bg1_studio.jpg'
+          : './assets/bg/office_panorama.jpg';
   if (!scene.textures.exists(startBgKey)) {
     scene.load.image(startBgKey, startBgUrl);
   }
@@ -49,7 +63,6 @@ export function preloadGameAssets(scene: Phaser.Scene, characterId = 'xiaowang')
 
   const baseAssets: Array<[string, string]> = [
     ['pose_xiaowang_punch', './assets/heroes/xiaowang_punch.png'],
-    ['pose_laozhang_punch', './assets/heroes/laozhang_punch.png'],
     ['fx_giant_fist', './assets/fx/giant_fist.png'],
     ['fx_buddha_palm', './assets/fx/buddha_palm_true.png'],
     ['fx_palm_crater', './assets/fx/palm_crater.png'],
@@ -59,7 +72,18 @@ export function preloadGameAssets(scene: Phaser.Scene, characterId = 'xiaowang')
     ['prop_extinguisher', './assets/props/extinguisher.png'],
     ['prop_crate', './assets/props/crate_papers.png'],
     ['prop_bento', './assets/props/bento.png'],
-    ['prop_keyboard', './assets/props/keyboard.png']
+    ['prop_keyboard', './assets/props/keyboard.png'],
+    ['prop_delivery_box', './assets/props/delivery_box.png'],
+    ['prop_stylus', './assets/props/stylus.png'],
+    ['full_boss_ai_core', './assets/enemies/boss_ai_core_idle.png'],
+    ['full_boss_station', './assets/enemies/boss_station_idle.png'],
+    ['full_boss_algo', './assets/enemies/boss_algo_idle.png'],
+    ['full_boss_4a', './assets/enemies/boss_4a_idle.png'],
+    ['full_boss_client_king', './assets/enemies/boss_client_king_idle.png'],
+    ['full_gate_guard', './assets/enemies/gate_guard_idle.png'],
+    ['full_dispatcher', './assets/enemies/dispatcher_idle.png'],
+    ['full_revision_clerk', './assets/enemies/revision_clerk_idle.png'],
+    ['full_client_exec', './assets/enemies/client_exec_idle.png']
   ];
   for (const [k, u] of baseAssets) {
     if (!scene.textures.exists(k)) scene.load.image(k, u);
@@ -76,6 +100,14 @@ export function preloadLateAssets(scene: Phaser.Scene): void {
     ['bg_zhang_server', './assets/bg/zhang_bg2_server.jpg'],
     ['bg_zhang_matrix', './assets/bg/zhang_bg3_matrix.jpg'],
     ['bg_zhang_aicore', './assets/bg/zhang_bg4_aicore.jpg'],
+    ['bg_xg_gate', './assets/bg/xiaoge_bg1_gate.jpg'],
+    ['bg_xg_station', './assets/bg/xiaoge_bg2_station.jpg'],
+    ['bg_xg_highway', './assets/bg/xiaoge_bg3_highway.jpg'],
+    ['bg_xg_hub', './assets/bg/xiaoge_bg4_hub.jpg'],
+    ['bg_am_studio', './assets/bg/amei_bg1_studio.jpg'],
+    ['bg_am_printing', './assets/bg/amei_bg2_printing.jpg'],
+    ['bg_am_gallery', './assets/bg/amei_bg3_gallery.jpg'],
+    ['bg_am_tower', './assets/bg/amei_bg4_tower.jpg'],
     ['pose_boss_punch', './assets/enemies/boss_punch.png'],
     ['pose_boss_pie', './assets/enemies/boss_pie_idle.png'],
     ['prop_megaphone', './assets/props/megaphone.png'],
@@ -724,5 +756,68 @@ export function ensureGameTextures(scene: Phaser.Scene): void {
     ctx.fillStyle = '#fef08a';
     ctx.font = '900 42px sans-serif';
     ctx.fillText('N+1 全额赔付', 32, 92);
+  });
+
+  // Hero 3 (极速小哥) Comic Electric Scooter Phantom for Space Ultimate!
+  createCanvasTex(scene, 'fx_scooter', 170, 118, (ctx) => {
+    // Speed glow behind wheel
+    ctx.fillStyle = 'rgba(255, 204, 51, 0.35)';
+    ctx.fillRect(4, 72, 46, 16);
+    // Wheels
+    for (const wx of [44, 134]) {
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(wx, 92, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(wx, 92, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Scooter body + rear delivery box
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 5;
+    drawRoundedRect(ctx, 20, 32, 42, 34, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f97316';
+    drawRoundedRect(ctx, 36, 62, 108, 24, 8);
+    ctx.fill();
+    ctx.stroke();
+    // Front stem & bright headlight
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(118, 68);
+    ctx.lineTo(132, 26);
+    ctx.lineTo(146, 28);
+    ctx.lineTo(134, 72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(146, 36, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // Hero 4 (毒舌阿美) CMYK Neon Vector Slash Arc!
+  createCanvasTex(scene, 'fx_cmyk_slash', 170, 150, (ctx) => {
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.85)';
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(16, 14);
+    ctx.quadraticCurveTo(154, 75, 16, 136);
+    ctx.quadraticCurveTo(96, 75, 16, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(62, 68, 42, 6);
   });
 }

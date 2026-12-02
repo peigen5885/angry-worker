@@ -8,6 +8,11 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23ff4b2b'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40'>😤</text></svg>"
+    />
     <title>暴走打工人 Angry Worker</title>
     <style>
       #boot-splash {
@@ -69,45 +74,74 @@
         <div id="stage-frame" class="stage-frame">
           <div id="game-container"></div>
 
-          <!-- 主标题 / 街机风选人与模式选择界面 -->
+          <!-- 主标题 / 全屏街机格斗风选人与模式选择界面 -->
           <div id="menu-overlay" class="overlay menu-bg">
+            <div class="menu-stage-slash"></div>
+            <div class="menu-halftone"></div>
             <div class="arcade-menu">
-              <!-- 左侧：大立绘英雄展示区 -->
-              <div class="hero-showcase">
-                <div class="hero-sunburst"></div>
-                <div id="hero-loading-badge" class="hero-loading-badge hidden">加载立绘中...</div>
-                <img id="hero-preview-img" class="hero-preview-img" src="./assets/heroes/xiaowang_idle.png" alt="角色立绘" />
-                <div class="hero-caption">
-                  <div class="hero-name-row">
-                    <span id="hero-preview-name" class="hero-preview-name">暴走小王</span>
-                    <span id="hero-preview-tag" class="hero-preview-tag">抓投流</span>
+              <div class="menu-topbar">
+                <div class="menu-brand">
+                  <h1 class="game-title">暴走打工人</h1>
+                  <span class="ver-pill">四线重铸 V9 · SELECT FIGHTER</span>
+                </div>
+                <div class="menu-top-controls">
+                  <div class="mode-switch">
+                    <button class="mode-btn active" data-mode="story">写字楼大逃杀</button>
+                    <button class="mode-btn hell" data-mode="hell996">🔥 996 加班</button>
+                    <button class="mode-btn" data-mode="endless">18:00 无尽</button>
                   </div>
-                  <p id="hero-preview-desc" class="hero-preview-desc"></p>
-                  <div id="hero-preview-ult" class="hero-preview-ult"></div>
+                  <button id="btn-open-shop" class="shop-entry-btn">
+                    💰 N+1黑市 <span id="meta-coin-pill" class="coin-pill">0</span>
+                  </button>
                 </div>
               </div>
 
-              <!-- 右侧：标题 + 模式切换 + 头像选角 + 开干按钮 -->
-              <div class="menu-right">
-                <div class="menu-title-block">
-                  <div class="menu-title-row">
-                    <h1 class="game-title">暴走打工人 <span class="ver-pill">神器版 V8</span></h1>
-                    <button id="btn-open-shop" class="shop-entry-btn">
-                      💰 N+1黑市 <span id="meta-coin-pill" class="coin-pill">0</span>
-                    </button>
-                  </div>
-                  <div class="mode-switch">
-                    <button class="mode-btn active" data-mode="story">写字楼大逃杀</button>
-                    <button class="mode-btn hell" data-mode="hell996">🔥 996 魔鬼加班</button>
-                    <button class="mode-btn" data-mode="endless">18:00 无尽突围</button>
+              <div class="menu-main-grid">
+                <!-- 左侧：全屏街机角色聚光灯展台 + 本线宿敌 Boss 预览 -->
+                <div class="hero-showcase">
+                  <div id="hero-bg-word" class="hero-bg-word">XIAOWANG</div>
+                  <div class="hero-floor-ring"></div>
+                  <div id="hero-loading-badge" class="hero-loading-badge hidden">加载立绘中...</div>
+                  <img id="hero-preview-img" class="hero-preview-img" src="./assets/heroes/xiaowang_idle.png" alt="角色立绘" />
+                  <div class="vs-boss-strip">
+                    <span class="vs-boss-badge">本线宿敌 BOSS</span>
+                    <span id="hero-boss-chain" class="vs-boss-text">考勤专员 ➔ 画饼董事长</span>
                   </div>
                 </div>
 
-                <div id="character-grid" class="character-grid"></div>
+                <!-- 右侧：4职业矩阵 + 专属武器/大招档案 + 开战按钮 -->
+                <div class="menu-right">
+                  <div id="character-grid" class="character-grid"></div>
 
-                <div class="menu-footer">
-                  <div id="best-record-text" class="best-record"></div>
-                  <button id="btn-start-game" class="btn-primary btn-go">拍桌开干！</button>
+                  <div class="hero-caption">
+                    <div class="hero-name-row">
+                      <span id="hero-preview-name" class="hero-preview-name">暴走小王</span>
+                      <span id="hero-preview-tag" class="hero-preview-tag">行政销售线</span>
+                    </div>
+                    <p id="hero-preview-desc" class="hero-preview-desc"></p>
+                    <div class="hero-kit-row">
+                      <div class="hero-kit-pill">
+                        <strong id="hero-weapon-label">专属武器</strong>
+                        <span id="hero-weapon-text">👊 铁拳 + 十米折凳</span>
+                      </div>
+                      <div class="hero-kit-pill">
+                        <strong>终极大招</strong>
+                        <span id="hero-preview-ult"></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="menu-footer">
+                    <div class="menu-stats-meta">
+                      <div class="menu-stat-bars">
+                        <div class="mstat"><span>爆发</span><div class="mstat-track"><div id="stat-pow" class="mstat-fill"></div></div></div>
+                        <div class="mstat"><span>机动</span><div class="mstat-track"><div id="stat-spd" class="mstat-fill"></div></div></div>
+                        <div class="mstat"><span>范围</span><div class="mstat-track"><div id="stat-rng" class="mstat-fill"></div></div></div>
+                      </div>
+                      <div id="best-record-text" class="best-record"></div>
+                    </div>
+                    <button id="btn-start-game" class="btn-primary btn-go">FIGHT! 拍桌开干</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -206,6 +240,7 @@
                     <div id="boss-armor-fill" class="bar-fill boss-armor-fill"></div>
                   </div>
                 </div>
+                <div id="toast-banner" class="toast-banner hidden"></div>
               </div>
 
               <div class="hud-right">
@@ -227,58 +262,67 @@
               </div>
             </div>
 
-            <div id="toast-banner" class="toast-banner hidden"></div>
-
-            <!-- 武器快捷栏 + 激光过热 + 本命奥义[R]状态 -->
-            <div id="weapon-bar" class="weapon-bar">
-              <div id="weapon-slots" class="weapon-slots"></div>
-              <div id="laser-heat-wrap" class="laser-heat-wrap hidden">
-                <span class="heat-lbl">枪管过热</span>
-                <div class="heat-track">
-                  <div id="laser-heat-fill" class="heat-fill"></div>
+            <div id="hud-bottom" class="hud-bottom">
+              <!-- 左侧：仅保留电脑端提示或手机虚拟摇杆，绝不放武器/技能按钮 -->
+              <div class="hud-bottom-left">
+                <div id="joystick-zone" class="joystick-zone">
+                  <div id="joystick-base" class="joystick-base">
+                    <div id="joystick-stick" class="joystick-stick"></div>
+                  </div>
                 </div>
-              </div>
-              <button id="hud-sig-status" class="hud-sig-status" title="怒气100% + 连击25+ 后按 R 发动本命神器">🔒 [R]本命 (怒0% · 0/25)</button>
-            </div>
-
-            <!-- 电脑端极简键位提示 -->
-            <div id="pc-keys-bar" class="pc-keys-bar hidden">
-              WASD移动 · J轻击 / K重击抓投 · L闪避 · 1-7/Tab切武器 · E半管震飞 · Space大招 · R本命神器
-            </div>
-
-            <!-- 手机触控按钮层 -->
-            <div id="touch-controls" class="touch-controls">
-              <div id="joystick-zone" class="joystick-zone">
-                <div id="joystick-base" class="joystick-base">
-                  <div id="joystick-stick" class="joystick-stick"></div>
+                <div id="pc-keys-bar" class="pc-keys-bar hidden">
+                  WASD移动 · J轻击 / K重击抓投 · L闪避 · 1-7/Tab切武器 · E半管震飞 · Space大招 · R本命神器
                 </div>
               </div>
 
-              <div class="action-zone">
-                <div class="rage-row">
-                  <button id="btn-switch-wpn" class="action-btn btn-switch-wpn">
-                    <span class="btn-main">🔄 换武器</span>
-                  </button>
-                  <button id="btn-sig-ult" class="action-btn btn-sig-ult hidden">
-                    <span class="btn-main">🌟 本命[R]</span>
-                  </button>
-                  <button id="btn-half-rage" class="action-btn btn-half-rage hidden">
-                    <span id="btn-half-rage-label" class="btn-main">拍桌震飞</span>
-                  </button>
-                  <button id="btn-rage" class="action-btn btn-rage hidden">
-                    <span id="btn-rage-label" class="btn-main">终极大招</span>
-                  </button>
+              <!-- 右侧：武器库紧凑按钮 + 本命[R] 固定在攻击按钮上方 -->
+              <div class="hud-bottom-right">
+                <div class="weapon-bar-wrap">
+                  <div id="weapon-drawer" class="weapon-drawer hidden">
+                    <div class="weapon-drawer-head">
+                      <span>🎒 选择武器（1-7快捷键）</span>
+                      <button id="btn-close-weapon-drawer" type="button" class="weapon-drawer-close">✕</button>
+                    </div>
+                    <div id="weapon-slots" class="weapon-slots"></div>
+                  </div>
+
+                  <div id="weapon-bar" class="weapon-bar">
+                    <div id="laser-heat-wrap" class="laser-heat-wrap hidden">
+                      <span class="heat-lbl">枪管过热</span>
+                      <div class="heat-track">
+                        <div id="laser-heat-fill" class="heat-fill"></div>
+                      </div>
+                    </div>
+                    <button id="btn-weapon-lib" type="button" class="btn-weapon-lib" title="点击打开武器库切换武器">
+                      🎒 武器库 · <span id="weapon-lib-cur">👊 本命</span> ▾
+                    </button>
+                    <button id="hud-sig-status" type="button" class="hud-sig-status" title="怒气100% + 连击25+ 后按 R 发动本命神器">🔒 [R]本命 0%</button>
+                  </div>
                 </div>
-                <div class="action-cluster">
-                  <button id="btn-dodge" class="action-btn btn-dodge">
-                    <span class="btn-main">闪避</span>
-                  </button>
-                  <button id="btn-heavy" class="action-btn btn-heavy">
-                    <span id="btn-heavy-label" class="btn-main">重击/抓投</span>
-                  </button>
-                  <button id="btn-light" class="action-btn btn-light">
-                    <span id="btn-light-label" class="btn-main">连拳</span>
-                  </button>
+
+                <div id="touch-actions" class="action-zone">
+                  <div class="rage-row">
+                    <button id="btn-switch-wpn" class="action-btn btn-switch-wpn">
+                      <span class="btn-main">🔄 快切</span>
+                    </button>
+                    <button id="btn-half-rage" class="action-btn btn-half-rage hidden">
+                      <span id="btn-half-rage-label" class="btn-main">拍桌震飞</span>
+                    </button>
+                    <button id="btn-rage" class="action-btn btn-rage hidden">
+                      <span id="btn-rage-label" class="btn-main">终极大招</span>
+                    </button>
+                  </div>
+                  <div class="action-cluster">
+                    <button id="btn-dodge" class="action-btn btn-dodge">
+                      <span class="btn-main">闪避</span>
+                    </button>
+                    <button id="btn-heavy" class="action-btn btn-heavy">
+                      <span id="btn-heavy-label" class="btn-main">重击/抓投</span>
+                    </button>
+                    <button id="btn-light" class="action-btn btn-light">
+                      <span id="btn-light-label" class="btn-main">连拳</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

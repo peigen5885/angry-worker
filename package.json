@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "qa": "node .agents/skills/game-qa-verifier/scripts/qa_hud_check.mjs"
   },
   "dependencies": {
     "phaser": "^3.88.2"
